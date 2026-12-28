@@ -52,7 +52,7 @@ where for each $k \in \mathcal{V}$, the coordinate $p_\theta(k \mid x_1, \dots, 
 
 ---
 
-## 2. Decoder-Only and Causal: Sequence-Level Causal Maps
+## 2. What Do "Decoder-Only" and "Causal" Mean in an LLM?
 
 ### 2.1 Parallel Prefix Evaluation (Why $\mathcal{F}_\theta^{(t)}$ Is Not, in General, a Product of Maps)
 
@@ -74,7 +74,7 @@ Writing $(p_1, \dots, p_t) := \mathcal{F}_\theta^{(t)}(x_1, \dots, x_t)$, traini
 - *Training*: Given a ground-truth token string $(x_1, \dots, x_t, x_{t+1})$, one forward pass of $\mathcal{F}_\theta^{(t)}$ computes all $t$ distributions $(p_1, \dots, p_t)$ in parallel because the $r$-th component depends only on $(x_1, \dots, x_r)$. Conditioning each next-token prediction on the ground-truth prefix $(x_1, \dots, x_r)$ rather than on the model's own sampled tokens is called *teacher forcing*; the single-pass parallelism across $r = 1, \dots, t$ comes from causality rather than from teacher forcing itself.
 - *Autoregressive generation*: Given a prompt $x = (x_1, \dots, x_t)$, the first $t - 1$ distributions $p_1, \dots, p_{t-1}$ are unused, and only $p_t = \big(\pi_t \circ \mathcal{F}_\theta^{(t)}\big)(x) = f_\theta(x_1, \dots, x_t) \in \Delta^{|\mathcal{V}| - 1}$ is used to select $x_{t+1}$ (via $\arg\max_{k \in \mathcal{V}} (p_t)_k$ or sampling from $p_t$).
 
-### 2.2 Causal Maps, and What "Encoder" and "Decoder-Only" Mean
+### 2.2 Definition of Causal Maps, and Encoder vs. Decoder-Only
 
 To ensure that $\big(\pi_r \circ \mathcal{F}_\theta^{(t)}\big)(x)$ never depends on future tokens $(x_{r+1}, \dots, x_t)$, a Transformer builds $\mathcal{F}_\theta^{(t)}$ by composing causal sequence maps.
 
