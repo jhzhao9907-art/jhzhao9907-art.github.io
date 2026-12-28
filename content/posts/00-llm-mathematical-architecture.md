@@ -2,10 +2,10 @@
 title: "Mathematical Architecture of a Decoder-Only Large Language Model"
 date: "2026-12-27"
 order: 0
-summary: "Sequence-level causal maps, the residual stream, grouped-query attention with RoPE, the SwiGLU MLP, and cross-entropy gradients on Qwen2.5-1.5B-Instruct."
+summary: "Sequence-level causal maps, the residual stream, grouped-query attention with RoPE, the SwiGLU MLP, and the parameter space of Qwen2.5-1.5B-Instruct."
 ---
 
-I wrote this note to learn the mathematical foundations of LLM architecture and to understand how an LLM actually runs on a computer. Taking `Qwen2.5-1.5B-Instruct` as a concrete example, I write out the internal structure of every layer, how dialogue text is tokenized and decoded on hardware, and how training gradients update the weights.
+The goal of this note is to learn the mathematical foundations of LLM architecture. Taking `Qwen2.5-1.5B-Instruct` as a concrete example, I write out the internal structure of every layer in plain linear algebra and multivariable calculus to deepen my own understanding.
 
 ## Overview of the Model
 
@@ -367,6 +367,7 @@ Collecting all parameter tensors from Sections 3–5 defines the **weight space*
 | Final `RMSNorm` | $\gamma_{\mathrm{final}}$ | $1536$ | $1{,}536$ |
 | **Weight Space $\Theta \cong \R^P$** | $\theta \in \Theta$ | **Total Parameters $P$** | **$1{,}543{,}714{,}304$** |
 
+<!--
 ---
 
 ## 6. How a Dialogue Runs on the Model: Chat Formatting and Generation
@@ -432,6 +433,7 @@ whose scale $\sqrt{d} / \norm{h}_2$ and projection $I_d - \hat{h}\hat{h}^\top$ d
 In addition, `AdamW` preconditions coordinates by running moments (its first step from zero moments points along $-\operatorname{sign}(\delta_t)\operatorname{sign}(m_t)^\top$ rather than $-\delta_t m_t^\top$, plus decoupled weight decay $-\eta \lambda W_{\mathrm{out}}$), and summing over a minibatch or across multiple reply tokens adds distinct outer products and raises the update rank.
 
 At the readout itself, if two kinds of prompts share a target token $k^\star \in \mathcal{V}$ (say `"I'm"`) and both put nearly all their probability mass on the same token $k_0 \in \mathcal{V}$ (say `"Sure"`), then $p - p^\star \approx \mathbf{e}_{k_0} - \mathbf{e}_{k^\star}$ and both receive the post-norm gradient $\nabla_{\bar{h}_t} \mathcal{L} \approx w_{U, k_0} - w_{U, k^\star}$. Whether this shared direction remains visible inside the weights and intermediate layers after Jacobian pullback, `AdamW` updates, and batching has to be measured on trained models rather than derived from the architecture.
+-->
 
 ---
 
