@@ -346,6 +346,21 @@ body {
   border-left-color: var(--find-border);
 }
 
+.callout-comment {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--muted);
+  padding: 11px 16px;
+  font-size: 0.94em;
+  color: var(--muted);
+}
+
+.callout-comment .callout-title {
+  color: var(--text);
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
 .callout-todo {
   background: var(--todo-bg);
   border: 1.5px dashed var(--todo-border);

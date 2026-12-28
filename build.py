@@ -165,6 +165,7 @@ class MathSafeMarkdownConverter:
                 "summary": "Summary",
                 "todo": "Author Prose Slot (Write in Your Own Words)",
                 "note": "Note",
+                "comment": "Comment",
                 "finding": "Empirical Finding",
             }
             head = title if title else default_titles.get(kind, kind.capitalize())
