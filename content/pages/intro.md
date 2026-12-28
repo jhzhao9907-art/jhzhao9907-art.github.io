@@ -4,7 +4,7 @@ date: "2026-12-28"
 status: "Published"
 ---
 
-This notebook collects my study and white-box lab notes written while using an open-weight language model (`Qwen2.5-1.5B-Instruct`, $L = 28$ layers, $d = 1536$, $336$ attention heads) to learn modern LLM architecture and mechanistic interpretability from scratch.
+This notebook collects my study and white-box lab notes written while using an open-weight language model (`Qwen2.5-1.5B-Instruct`, $L = 28$ layers, $d = 1536$, $336$ attention heads) to learn modern LLM architecture and mechanistic interpretability from scratch. I chose `Qwen2.5-1.5B-Instruct` because it is small enough to run on a consumer GPU while sharing the standard architecture of larger modern LLMs: many internal phenomena that help a newcomer understand how LLMs work are already visible at this scale, and tend to recur in larger models as general structural patterns.
 
 Coming from pure mathematics (abstract algebra and algebraic topology), I wanted to avoid black-box metaphors and make sure every concept I learned was written down as an explicit mathematical construction. These notes express each topic in plain finite-dimensional linear algebra and multivariable calculus, verifying every equation directly on the model so that I only record what I genuinely understand.
 
