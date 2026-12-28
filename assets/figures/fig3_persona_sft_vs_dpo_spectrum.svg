@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 340">
+
+  <style>
+    .bg { fill: #ffffff; }
+    .panel { fill: #fafaf8; stroke: #d8d6ce; stroke-width: 1; }
+    .axis { stroke: #374151; stroke-width: 1.3; }
+    .grid { stroke: #e5e7eb; stroke-width: 0.9; stroke-dasharray: 3,3; }
+    .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; font-size: 14px; font-weight: 700; fill: #111827; }
+    .subtitle { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; font-size: 11.5px; font-weight: 600; fill: #374151; }
+    .lbl { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; font-size: 11px; fill: #374151; }
+    .mono { font-family: 'JetBrains Mono', Consolas, monospace; font-size: 10.5px; fill: #1f2937; }
+    .note { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; font-size: 10.5px; fill: #4b5563; }
+  </style>
+
+<rect class="bg" x="0" y="0" width="840" height="340" rx="8" />
+<text class="title" x="28" y="28">A. 18.87M-Param Gradient Drift &amp; Taylor Validity: SFT vs DPO</text>
+<text class="note" x="28" y="45">Direct white-box measurement across 12 behavioral personas on Qwen2.5-1.5B (Layers 13–20 o_proj)</text>
+<rect class="panel" x="48" y="65" width="352" height="218" rx="4" />
+<line class="axis" x1="48" y1="255.0" x2="400" y2="255.0" />
+<line class="grid" x1="48" y1="206.2" x2="400" y2="206.2" />
+<line class="grid" x1="48" y1="157.5" x2="400" y2="157.5" />
+<line class="grid" x1="48" y1="108.8" x2="400" y2="108.8" />
+<rect x="70.0" y="195.8" width="20" height="59.2" fill="#ef4444" rx="2" />
+<text class="mono" x="80.0" y="190.8" text-anchor="middle" fill="#b91c1c">30.3%</text>
+<rect x="94.0" y="239.0" width="20" height="16.0" fill="#2563eb" rx="2" />
+<text class="mono" x="104.0" y="234.0" text-anchor="middle" fill="#1d4ed8">8.2%</text>
+<text class="note" x="92.0" y="298" text-anchor="middle">Shared</text>
+<text class="note" x="92.0" y="311" text-anchor="middle">Drift ||u₀||²/E||uᵢ||²</text>
+<rect x="158.0" y="135.7" width="20" height="119.3" fill="#ef4444" rx="2" />
+<text class="mono" x="168.0" y="130.7" text-anchor="middle" fill="#b91c1c">61.2%</text>
+<rect x="182.0" y="183.2" width="20" height="71.8" fill="#2563eb" rx="2" />
+<text class="mono" x="192.0" y="178.2" text-anchor="middle" fill="#1d4ed8">36.8%</text>
+<text class="note" x="180.0" y="298" text-anchor="middle">1-Node</text>
+<text class="note" x="180.0" y="311" text-anchor="middle">Asymmetry Share</text>
+<rect x="246.0" y="251.2" width="20" height="3.8" fill="#ef4444" rx="2" />
+<text class="mono" x="256.0" y="246.2" text-anchor="middle" fill="#b91c1c">0.020</text>
+<rect x="270.0" y="120.6" width="20" height="134.4" fill="#2563eb" rx="2" />
+<text class="mono" x="280.0" y="115.6" text-anchor="middle" fill="#1d4ed8">0.689</text>
+<text class="note" x="268.0" y="298" text-anchor="middle">1st-Order Taylor</text>
+<text class="note" x="268.0" y="311" text-anchor="middle">Corr (r)</text>
+<rect x="334.0" y="151.1" width="20" height="103.9" fill="#ef4444" rx="2" />
+<text class="mono" x="344.0" y="146.1" text-anchor="middle" fill="#b91c1c">53.3%</text>
+<rect x="358.0" y="208.4" width="20" height="46.6" fill="#2563eb" rx="2" />
+<text class="mono" x="368.0" y="203.4" text-anchor="middle" fill="#1d4ed8">23.9%</text>
+<text class="note" x="356.0" y="298" text-anchor="middle">Skew-Symmetric</text>
+<text class="note" x="356.0" y="311" text-anchor="middle">||A||²_F</text>
+<rect x="62" y="77" width="11" height="11" fill="#ef4444" rx="2" />
+<text class="lbl" x="78" y="87">Unanchored SFT</text>
+<rect x="198" y="77" width="11" height="11" fill="#2563eb" rx="2" />
+<text class="lbl" x="214" y="87">Reference-Anchored DPO</text>
+<text class="title" x="440" y="28">B. Indefinite Spectrum of Explicit S_DPO ∈ ℝ¹⁵³⁶ˣ¹⁵³⁶</text>
+<text class="note" x="440" y="45">12 non-zero eigenvalues of symmetric bilinear transfer operator (76.1% symmetric energy)</text>
+<rect class="panel" x="452" y="65" width="358" height="218" rx="4" />
+<line class="grid" x1="476" y1="244.5" x2="800" y2="244.5" />
+<text class="mono" x="471" y="248.5" text-anchor="end">-0.5</text>
+<line class="axis" x1="476" y1="207.0" x2="800" y2="207.0" />
+<text class="mono" x="471" y="211.0" text-anchor="end">+0.0</text>
+<line class="grid" x1="476" y1="169.5" x2="800" y2="169.5" />
+<text class="mono" x="471" y="173.5" text-anchor="end">+0.5</text>
+<line class="grid" x1="476" y1="132.0" x2="800" y2="132.0" />
+<text class="mono" x="471" y="136.0" text-anchor="end">+1.0</text>
+<line class="grid" x1="476" y1="94.5" x2="800" y2="94.5" />
+<text class="mono" x="471" y="98.5" text-anchor="end">+1.5</text>
+<rect x="482.0" y="102.1" width="18" height="104.9" fill="#059669" rx="2" />
+<text class="mono" x="491.0" y="97.1" text-anchor="middle">+1.40</text>
+<text class="mono" x="491.0" y="299" text-anchor="middle">λ1</text>
+<rect x="508.3" y="133.7" width="18" height="73.3" fill="#059669" rx="2" />
+<text class="mono" x="517.3" y="128.7" text-anchor="middle">+0.98</text>
+<text class="mono" x="517.3" y="299" text-anchor="middle">λ2</text>
+<rect x="534.7" y="154.7" width="18" height="52.3" fill="#059669" rx="2" />
+<text class="mono" x="543.7" y="299" text-anchor="middle">λ3</text>
+<rect x="561.0" y="173.5" width="18" height="33.5" fill="#059669" rx="2" />
+<text class="mono" x="570.0" y="299" text-anchor="middle">λ4</text>
+<rect x="587.3" y="180.5" width="18" height="26.5" fill="#059669" rx="2" />
+<text class="mono" x="596.3" y="299" text-anchor="middle">λ5</text>
+<rect x="613.7" y="206.7" width="18" height="0.3" fill="#059669" rx="2" />
+<text class="mono" x="622.7" y="299" text-anchor="middle">λ6</text>
+<rect x="640.0" y="207.0" width="18" height="3.8" fill="#d97706" rx="2" />
+<text class="mono" x="649.0" y="299" text-anchor="middle">λ7</text>
+<rect x="666.3" y="207.0" width="18" height="13.2" fill="#d97706" rx="2" />
+<text class="mono" x="675.3" y="299" text-anchor="middle">λ8</text>
+<rect x="692.7" y="207.0" width="18" height="20.8" fill="#d97706" rx="2" />
+<text class="mono" x="701.7" y="299" text-anchor="middle">λ9</text>
+<rect x="719.0" y="207.0" width="18" height="22.3" fill="#d97706" rx="2" />
+<text class="mono" x="728.0" y="299" text-anchor="middle">λ10</text>
+<rect x="745.3" y="207.0" width="18" height="28.5" fill="#d97706" rx="2" />
+<text class="mono" x="754.3" y="247.5" text-anchor="middle">-0.38</text>
+<text class="mono" x="754.3" y="299" text-anchor="middle">λ11</text>
+<rect x="771.7" y="207.0" width="18" height="45.7" fill="#d97706" rx="2" />
+<text class="mono" x="780.7" y="264.7" text-anchor="middle">-0.61</text>
+<text class="mono" x="780.7" y="299" text-anchor="middle">λ12</text>
+</svg>
