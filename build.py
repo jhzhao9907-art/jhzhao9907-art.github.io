@@ -463,8 +463,7 @@ def render_shell(title: str, active_nav: str, main_html: str, root_prefix: str =
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>&copy; 2026–2027 {html.escape(SITE_CONFIG["author"])} · Pure Mathematics &amp; Mechanistic Interpretability</span>
-      <span>Built with MathSafe Python Static Engine + KaTeX · Press <code>Ctrl+P</code> on any note for clean PDF export</span>
+      <span>&copy; 2026 {html.escape(SITE_CONFIG["author"])}</span>
     </div>
   </footer>
 </body>
@@ -523,8 +522,6 @@ def build_site() -> None:
     posts.sort(key=lambda d: (d.order, d.date), reverse=False)
 
     for doc in posts:
-        tags_html = "".join(f'<span class="tag">{html.escape(t)}</span>' for t in doc.tags)
-        status_cls = "status-shell" if "shell" in doc.status.lower() or "draft" in doc.status.lower() else "status-live"
         toc_aside = (
             f'<aside class="post-toc"><div class="toc-heading">Contents</div>{doc.toc_html}</aside>'
             if doc.toc_html
@@ -534,13 +531,7 @@ def build_site() -> None:
         <div class="post-layout">
           <article class="post-article">
             <header class="post-header">
-              <div class="post-meta">
-                <span class="post-date">{html.escape(doc.date)}</span>
-                <span class="status-pill {status_cls}">{html.escape(doc.status)}</span>
-                {tags_html}
-              </div>
               <h1 class="post-title">{html.escape(doc.title)}</h1>
-              {f'<p class="post-subtitle">{html.escape(doc.subtitle)}</p>' if doc.subtitle else ''}
             </header>
             <div class="post-body">
               {doc.body_html}
@@ -562,16 +553,9 @@ def build_site() -> None:
     # Build Index page
     cards = []
     for doc in posts:
-        tags_html = "".join(f'<span class="tag">{html.escape(t)}</span>' for t in doc.tags)
-        status_cls = "status-shell" if "shell" in doc.status.lower() or "draft" in doc.status.lower() else "status-live"
         cards.append(
             f"""
             <a class="post-card" href="./posts/{doc.slug}.html">
-              <div class="post-meta">
-                <span class="post-date">{html.escape(doc.date)}</span>
-                <span class="status-pill {status_cls}">{html.escape(doc.status)}</span>
-                {tags_html}
-              </div>
               <h2 class="card-title">{html.escape(doc.title)}</h2>
               {f'<p class="card-summary">{html.escape(doc.summary)}</p>' if doc.summary else ''}
             </a>

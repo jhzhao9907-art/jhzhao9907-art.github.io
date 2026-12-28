@@ -93,13 +93,7 @@ def make_individual_standalone(doc: build.DocItem, css_text: str) -> str:
     <div class="post-layout">
       <article class="post-article">
         <header class="post-header">
-          <div class="post-meta">
-            <span class="post-date">{html.escape(doc.date)}</span>
-            <span class="status-pill status-live">{html.escape(doc.status)}</span>
-            {tags_html}
-          </div>
           <h1 class="post-title">{html.escape(doc.title)}</h1>
-          {f'<p class="post-subtitle">{html.escape(doc.subtitle)}</p>' if doc.subtitle else ''}
         </header>
         <div class="post-body">
           {body_inlined}
@@ -111,8 +105,7 @@ def make_individual_standalone(doc: build.DocItem, css_text: str) -> str:
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>&copy; 2026–2027 {html.escape(build.SITE_CONFIG["author"])} · Pure Mathematics &amp; Mechanistic Interpretability</span>
-      <span>Standalone Self-Contained Note · Press <code>Ctrl+P</code> for clean PDF export</span>
+      <span>&copy; 2026 {html.escape(build.SITE_CONFIG["author"])}</span>
     </div>
   </footer>
 </body>
@@ -171,13 +164,7 @@ def make_all_in_one_bundle(posts: list[build.DocItem], css_text: str) -> str:
               <div class="post-layout">
                 <article class="post-article">
                   <header class="post-header">
-                    <div class="post-meta">
-                      <span class="post-date">{html.escape(doc.date)}</span>
-                      <span class="status-pill status-live">{html.escape(doc.status)}</span>
-                      {tags_html}
-                    </div>
                     <h1 class="post-title">{html.escape(doc.title)}</h1>
-                    {f'<p class="post-subtitle">{html.escape(doc.subtitle)}</p>' if doc.subtitle else ''}
                   </header>
                   <div class="post-body">
                     {body_prefixed}
@@ -282,8 +269,7 @@ def make_all_in_one_bundle(posts: list[build.DocItem], css_text: str) -> str:
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>&copy; 2026–2027 {html.escape(build.SITE_CONFIG["author"])} · Pure Mathematics &amp; Mechanistic Interpretability</span>
-      <span>Self-Contained All-in-One Bundle · Click any top tab to switch notes, or press <code>Ctrl+P</code> to export PDF</span>
+      <span>&copy; 2026 {html.escape(build.SITE_CONFIG["author"])}</span>
     </div>
   </footer>
 </body>

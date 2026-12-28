@@ -1,11 +1,8 @@
 ---
 title: "Mathematical Architecture of a Decoder-Only Large Language Model"
-subtitle: "Vector spaces, sequence-level causal maps, and residual gradients on Qwen2.5-1.5B-Instruct"
 date: "2026-12-27"
-tags: "LLM Architecture, Linear Algebra, Multivariable Calculus, Qwen2.5"
-status: "Complete"
 order: 0
-summary: "A mathematical specification of a modern decoder-only Transformer (Qwen2.5-1.5B-Instruct): sequence-level causal maps, the residual stream, GQA and RoPE with the QK/OV decomposition, the SwiGLU MLP, the 57 residual writers, and cross-entropy gradients."
+summary: "Sequence-level causal maps, the residual stream, grouped-query attention with RoPE, the SwiGLU MLP, and cross-entropy gradients on Qwen2.5-1.5B-Instruct."
 ---
 
 The goal of this note is to learn the mathematical foundations of LLM architecture. Taking `Qwen2.5-1.5B-Instruct` as a concrete example, I write out the internal structure of every layer in plain linear algebra and multivariable calculus to deepen my own understanding.
