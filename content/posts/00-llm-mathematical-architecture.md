@@ -5,7 +5,7 @@ order: 0
 summary: "Sequence-level causal maps, the residual stream, grouped-query attention with RoPE, the SwiGLU MLP, and the parameter space of Qwen2.5-1.5B-Instruct."
 ---
 
-The goal of this note is to learn the mathematical foundations of LLM architecture. Taking `Qwen2.5-1.5B-Instruct` as a concrete example, I write out the internal structure of every layer in plain linear algebra and multivariable calculus to deepen my own understanding.
+The goal of this note is to learn the mathematical foundations of LLM architecture. Taking `Qwen2.5-1.5B-Instruct` as a concrete example, I write out the internal structure of every layer in detail to deepen my own understanding.
 
 ## Overview of the Model
 
