@@ -8,7 +8,7 @@ order: 0
 summary: "A mathematical specification of a modern decoder-only Transformer (Qwen2.5-1.5B-Instruct): sequence-level causal maps, the residual stream, GQA and RoPE with the QK/OV decomposition, the SwiGLU MLP, the 57 residual writers, and cross-entropy gradients."
 ---
 
-In this note, we write out the mathematical architecture of a modern large language model, taking `Qwen2.5-1.5B-Instruct` as our concrete example. Using finite-dimensional linear algebra and multivariable calculus, we trace the full map from an input token sequence to the next-token probability distribution, followed by the loss gradient at the end of a prompt. Concretely, `Qwen2.5-1.5B-Instruct` has $1{,}543{,}714{,}304$ real parameters organized around a vocabulary table of $151{,}936$ rows, a maximum sequence length of $32{,}768$, a shared vector space of dimension $d = 1536$, and $L = 28$ layers (each combining $12$ attention heads of dimension $128$ across $2$ key–value groups with a feedforward block of intermediate width $8960$).
+The goal of this note is to learn the mathematical foundations of LLM architecture. Taking `Qwen2.5-1.5B-Instruct` as a concrete example, I write out the internal structure of every layer in plain linear algebra and multivariable calculus to deepen my own understanding.
 
 ## Notation and Conventions
 
