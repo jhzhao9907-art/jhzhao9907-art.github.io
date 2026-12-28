@@ -1,71 +1,86 @@
 ---
 title: "Mathematical Architecture of a Decoder-Only Large Language Model"
-subtitle: "Foundational vector spaces, exact map compositions, and residual gradients on Qwen2.5-1.5B-Instruct"
+subtitle: "Vector spaces, sequence-level causal maps, and residual gradients on Qwen2.5-1.5B-Instruct"
 date: "2026-12-27"
 tags: "LLM Architecture, Linear Algebra, Multivariable Calculus, Qwen2.5"
 status: "Complete"
 order: 0
-summary: "A zero-jargon mathematical specification of a modern decoder-only Transformer: truncated free-monoid signature, sequence-level causal maps, the shared ambient space and residual stream, GQA + RoPE QK/OV decomposition, SwiGLU MLP, the 57 residual writers, and rank-1 cross-entropy gradients."
+summary: "A mathematical specification of a modern decoder-only Transformer (Qwen2.5-1.5B-Instruct): sequence-level causal maps, the residual stream, GQA and RoPE with the QK/OV decomposition, the SwiGLU MLP, the 57 residual writers, and cross-entropy gradients."
 ---
 
-::: note Preface
-These are my study notes written while using an open-weight language model (`Qwen2.5-1.5B-Instruct`) as a concrete testbed to learn modern LLM architecture from scratch. Rather than relying on black-box metaphors, every architectural layer is written out as an explicit mathematical construction in finite-dimensional linear algebra and multivariable calculus, and checked directly against the model's weight tensors.
-:::
+These study notes write out the forward pass and terminal loss gradient of an open-weight autoregressive Transformer (`Qwen2.5-1.5B-Instruct`) in plain finite-dimensional linear algebra and multivariable calculus. Rather than relying on black-box metaphors, we specify the domain, codomain, and matrix factorization of each architectural layer and verify shapes and constants against the model's weight tensors. Starting from bounded-length token strings and sequence-level causal maps, we trace how a shared Euclidean space $\R^d$ carries an additive residual trajectory through $L = 28$ layers of grouped-query attention (`GQA`) with rotary position embeddings (`RoPE`) and `SwiGLU` multilayer perceptrons (`MLPs`). We close by cataloguing the $1 + 2L = 57$ parameter matrices that write into $\R^d$ and deriving the outer-product gradient of the cross-entropy loss at the final prompt position, together with the caveats imposed by normalization Jacobians and adaptive optimizers.
 
-## 1. Autoregressive Next-Token Prediction as a Map on a Truncated Free Monoid
+## Notation and Conventions
 
-An autoregressive large language model (LLM) predicts the next token from all preceding tokens by assigning a probability distribution over a finite vocabulary. Let $\mathcal{V}$ be a finite vocabulary of discrete tokens (identified with $\{1, \dots, |\mathcal{V}|\}$; in `Qwen2.5-1.5B-Instruct`, $|\mathcal{V}| = 151{,}936$), and denote the $(|\mathcal{V}| - 1)$-dimensional probability simplex by
+All numerical architectural constants for `Qwen2.5-1.5B-Instruct` are read from its HuggingFace `config.json` (and verified against `tokenizer.json` and the `model.safetensors` tensor headers). Throughout these notes, matrix transpose is written ${}^\top$ (never $T$), the standard inner product on $\R^d$ is $\ip{u}{v} := u^\top v$ with Euclidean norm $\norm{u}_2 := \sqrt{\ip{u}{u}}$, and coordinate-wise (Hadamard) multiplication is $(a \odot b)_i := a_i b_i$.
+
+**Indexing conventions.** Sequence positions $r, s, u \in \{1, \dots, t\}$ are $1$-indexed. To match HuggingFace `transformers` tensor indices, layers $\ell, j \in \{0, \dots, L - 1\}$ ($L = 28$), query heads $a \in \{0, \dots, n_q - 1\}$ ($n_q = 12$), key–value groups $c \in \{0, \dots, n_{kv} - 1\}$ ($n_{kv} = 2$), and vocabulary token IDs $k \in \mathcal{V} \cong \{0, \dots, |\mathcal{V}| - 1\}$ ($|\mathcal{V}| = 151{,}936$) are $0$-indexed, and sums over the vocabulary are written $\sum_{k \in \mathcal{V}}$.
+
+**Symbol conventions.** Several symbols that often collide in Transformer papers are separated as follows:
+- **Simplex vs. residual increments**: With a superscript, $\Delta^{n} := \{p \in \R^{n+1} : p_i \ge 0,\; \sum_i p_i = 1\}$ denotes the $n$-dimensional probability simplex; with subscripts or applied to $h$, $\Delta_{\mathrm{Attn}}^{(\ell)}$, $\Delta_{\mathrm{MLP}}^{(\ell)}$, and $\Delta h_r^{(\ell, a)}$ denote additive residual increments.
+- **Embeddings vs. standard basis vectors**: $W_E, W_U \in \R^{|\mathcal{V}| \times d}$ denote the token embedding and unembedding matrices ($W_E = W_U$ under weight tying); $e : \mathcal{V} \to \R^d$ is single-token row lookup $e(k) := (W_{E, k, \cdot})^\top$, $\mathcal{E} := e^{\times t} : \mathcal{V}^t \to (\R^d)^t$ is its $t$-fold Cartesian power, and bold $\mathbf{e}_j$, $\mathbf{e}_{k^\star}$ denote standard basis vectors.
+- **Maps vs. GQA grouping vs. gradients**: $\varphi : X \to Y$ (with Cartesian power $\varphi^{\times t} : X^t \to Y^t$) denotes a generic single-factor map; $g(a) := \lfloor a\, n_{kv} / n_q \rfloor$ denotes the key–value group of query head $a$; $\delta_r := \nabla_{h_r^{\mathrm{next}}} \mathcal{L} \in \R^d$ denotes the backpropagated loss gradient at residual position $r$.
+- **Residual states and normalized vectors**: $H^{(\ell)}(x), \widetilde{H}^{(\ell)}(x) \in (\R^d)^t$ denote pre-attention and mid-layer (`resid_mid`) sequence tuples at layer $\ell$, with $r$-th components $h_r^{(\ell)}(x), \tilde{h}_r^{(\ell)}(x) \in \R^d$; $\bar{h}_r := N_{\gamma_{\mathrm{final}}}\!\big(h_r^{(L)}(x)\big) \in \R^d$ denotes the post-final-`RMSNorm` vector, while $y_s^{(\ell)} \in \R^d$ denotes the pre-attention `RMSNorm` output at layer $\ell$, position $s$.
+- **MLP, RoPE, lengths, and targets**: $m_r^{(\ell)} \in \R^{d_{\mathrm{ff}}}$ denotes the `SwiGLU` hidden activation at layer $\ell$, position $r$ using $\mathrm{SiLU}(z) := z / (1 + e^{-z})$; $\rho(n) \in O(d_k)$ ($n \in \Z$) denotes the `RoPE` orthogonal operator; $t_0$ denotes prompt length; $d_{\mathrm{in}}$ denotes the input column count of a generic residual writing matrix $W_{\mathrm{out}} \in \R^{d \times d_{\mathrm{in}}}$; and $p^\star \in \Delta^{|\mathcal{V}| - 1}$ denotes a target token distribution (with $k^\star, k_0 \in \mathcal{V}$ denoting specific vocabulary tokens).
+
+---
+
+## 1. Next-Token Prediction as a Map on Bounded-Length Token Strings
+
+An autoregressive large language model (LLM) predicts the next token from preceding tokens by assigning a probability distribution over a finite vocabulary. Let $\mathcal{V}$ be a finite set of discrete tokens identified with $\{0, \dots, |\mathcal{V}| - 1\}$, and denote the $(|\mathcal{V}| - 1)$-dimensional probability simplex by
 
 $$
-\Delta^{|\mathcal{V}| - 1} := \left\{ p \in \R^{|\mathcal{V}|} \;\middle|\; p_k \ge 0 \text{ for all } k \in \mathcal{V},\; \sum_{k=1}^{|\mathcal{V}|} p_k = 1 \right\}.
+\Delta^{|\mathcal{V}| - 1} := \left\{ p \in \R^{|\mathcal{V}|} \;\middle|\; p_k \ge 0 \text{ for all } k \in \mathcal{V},\; \sum_{k \in \mathcal{V}} p_k = 1 \right\}.
 $$
 
-Let $\mathcal{V}^* = \bigsqcup_{t = 0}^{\infty} \mathcal{V}^t$ be the free monoid generated by $\mathcal{V}$, where $\mathcal{V}^t := \underbrace{\mathcal{V} \times \cdots \times \mathcal{V}}_{t}$ is the set of ordered token sequences of length $t$ (throughout these notes, matrix transpose is denoted by $\top$, never $T$). Fixing a maximum context length $T_{\max} \in \Z_{\ge 1}$ (in `Qwen2.5-1.5B-Instruct`, $T_{\max} = 32{,}768$) and excluding the empty sequence $t = 0$, we define the truncated domain of non-empty token sequences of length at most $T_{\max}$:
+In `Qwen2.5-1.5B-Instruct`, `config.vocab_size` sets $|\mathcal{V}| = 151{,}936$, which is the row count of $W_E$ and $W_U$ (the BPE tokenizer itself defines roughly $151{,}665$ tokens, and the remaining rows act as padding for tensor-dimension alignment, though `Softmax` normalizes over all $151{,}936$ coordinates).
+<!-- VERIFY V4: Local check on Qwen2.5-1.5B-Instruct tokenizer.json / AutoTokenizer gives len(tokenizer) = 151,665 (151,643 base BPE + 22 added special tokens), leaving 271 padding rows up to config.vocab_size = 151,936. -->
+
+Let $\mathcal{V}^* = \bigsqcup_{t = 0}^{\infty} \mathcal{V}^t$ be the free monoid generated by $\mathcal{V}$ under string concatenation $(x, x') \mapsto x \cdot x'$, where $\mathcal{V}^t := \underbrace{\mathcal{V} \times \cdots \times \mathcal{V}}_{t}$ is the set of token strings of length $t$ and the empty string ($t = 0$) is the identity element. Fixing a maximum context length $T_{\max} \in \Z_{\ge 1}$ ($T_{\max} = 32{,}768$ in `Qwen2.5-1.5B-Instruct`) and excluding $t = 0$, we define the domain of non-empty bounded-length token strings:
 
 $$
 \mathcal{V}^{\le T_{\max}} := \bigsqcup_{t = 1}^{T_{\max}} \mathcal{V}^t \subset \mathcal{V}^*.
 $$
 
-For a fixed choice of model weights $\theta$ (whose explicit matrix structure and ambient weight space we construct in Sections 3–5), the language model is a single map
+Note that $\mathcal{V}^{\le T_{\max}}$ is only a subset of $\mathcal{V}^*$, not a submonoid: it omits the identity element $t = 0$ and is not closed under concatenation once string lengths exceed $T_{\max}$. For fixed model weights $\theta \in \Theta$ (constructed in Sections 3–5), the language model is a map
 
 $$
 f_\theta : \mathcal{V}^{\le T_{\max}} \longrightarrow \Delta^{|\mathcal{V}| - 1}, \qquad (x_1, \dots, x_t) \longmapsto p_\theta(\,\cdot \mid x_1, \dots, x_t),
 $$
 
-where for each $k \in \mathcal{V}$, the $k$-th coordinate $p_\theta(k \mid x_1, \dots, x_t) \in [0, 1]$ denotes the probability assigned to candidate next token $k$ given the preceding sequence $(x_1, \dots, x_t)$.
+where for each $k \in \mathcal{V}$, the coordinate $p_\theta(k \mid x_1, \dots, x_t) \in [0, 1]$ is the probability assigned to candidate next token $k$ given $(x_1, \dots, x_t)$.
 
 ---
 
-## 2. "Decoder-Only" and "Causal" Demystified: Sequence-Level Causal Maps
+## 2. Decoder-Only and Causal: Sequence-Level Causal Maps
 
-### 2.1 Parallel Prefix Evaluation (Why $\mathcal{F}_\theta^{(t)}$ Is Not a Product of Maps)
+### 2.1 Parallel Prefix Evaluation (Why $\mathcal{F}_\theta^{(t)}$ Is Not, in General, a Product of Maps)
 
-For any set $Y$, any integer $t \in \Z_{\ge 1}$, and each position index $r \in \{1, \dots, t\}$, denote the canonical projection onto the $r$-th Cartesian factor by
+For any set $Y$, integer $t \in \Z_{\ge 1}$, and position $r \in \{1, \dots, t\}$, let $\pi_r : Y^t \to Y$, $(y_1, \dots, y_t) \mapsto y_r$, be the canonical projection onto the $r$-th factor; given a single-factor map $\varphi : X \to Y$, we write $\varphi^{\times t} := \underbrace{\varphi \times \cdots \times \varphi}_{t} : X^t \to Y^t$, $(u_1, \dots, u_t) \mapsto \big(\varphi(u_1), \dots, \varphi(u_t)\big)$, for its $t$-fold Cartesian power (a *position-wise* map satisfying $(\pi_r \circ \varphi^{\times t})(u_1, \dots, u_t) = \varphi(u_r)$).
 
-$$
-\pi_r : Y^t \longrightarrow Y, \qquad (y_1, \dots, y_t) \longmapsto y_r.
-$$
-
-Given a single-factor map $g : X \to Y$, we write $g^{\times t} := \underbrace{g \times \cdots \times g}_{t} : X^t \to Y^t$, $(u_1, \dots, u_t) \mapsto \big(g(u_1), \dots, g(u_t)\big)$, for its $t$-fold Cartesian product (a *position-wise* map, whose $r$-th component $\big(\pi_r \circ g^{\times t}\big)(u_1, \dots, u_t) = g(u_r)$ depends only on $u_r$).
-
-When an actual Transformer evaluates an input sequence $x = (x_1, \dots, x_t) \in \mathcal{V}^t$ ($1 \le t \le T_{\max}$), it evaluates $f_\theta$ on all $t$ non-empty prefixes of $x$ simultaneously, defining the induced sequence-level map
+When a Transformer processes a sequence $x = (x_1, \dots, x_t) \in \mathcal{V}^t$ ($1 \le t \le T_{\max}$), it evaluates $f_\theta$ on all $t$ non-empty prefixes of $x$ at once, inducing the sequence-level map
 
 $$
 \mathcal{F}_\theta^{(t)} : \mathcal{V}^t \longrightarrow \big(\Delta^{|\mathcal{V}| - 1}\big)^t, \qquad (x_1, \dots, x_t) \longmapsto \Big(f_\theta(x_1),\; f_\theta(x_1, x_2),\; \dots,\; f_\theta(x_1, \dots, x_t)\Big),
 $$
 
-where the parenthesized superscript $(t)$ labels the tuple length $t$. By the universal property of the Cartesian product $\big(\Delta^{|\mathcal{V}| - 1}\big)^t$, $\mathcal{F}_\theta^{(t)}$ is uniquely specified by its $t$ component maps $\pi_r \circ \mathcal{F}_\theta^{(t)} : \mathcal{V}^t \to \Delta^{|\mathcal{V}| - 1}$, namely $\big(\pi_r \circ \mathcal{F}_\theta^{(t)}\big)(x_1, \dots, x_t) = f_\theta(x_1, \dots, x_r)$. Crucially, $\mathcal{F}_\theta^{(t)}$ *cannot* be written as a Cartesian product of maps $g_1 \times \cdots \times g_t : \mathcal{V}^t \to (\Delta^{|\mathcal{V}| - 1})^t$, because its $r$-th component depends jointly on the entire prefix $(x_1, \dots, x_r)$ rather than on $x_r$ alone.
+whose $r$-th component is $\big(\pi_r \circ \mathcal{F}_\theta^{(t)}\big)(x_1, \dots, x_t) = f_\theta(x_1, \dots, x_r)$. Because the $r$-th output depends on the entire prefix $(x_1, \dots, x_r)$, $\mathcal{F}_\theta^{(t)}$ is not a Cartesian product map $\varphi_1 \times \cdots \times \varphi_t : \mathcal{V}^t \to (\Delta^{|\mathcal{V}| - 1})^t$ unless each $f_\theta(x_1, \dots, x_r)$ is degenerate and depends on $x_r$ alone. Across different sequence lengths, concatenating one extra token $a \in \mathcal{V}$ onto $x \in \mathcal{V}^t$ ($t < T_{\max}$) leaves the first $t$ output distributions unchanged:
 
-Writing $(p_1, \dots, p_t) := \mathcal{F}_\theta^{(t)}(x_1, \dots, x_t)$, this sequence-level map is used differently in training and in generation:
-- *Training*: Given a document $(x_1, \dots, x_t, x_{t+1})$, a single forward evaluation of $\mathcal{F}_\theta^{(t)}$ computes all $t$ distributions $(p_1, \dots, p_t)$ in parallel (a regime called *teacher forcing* in ML literature), so next-token losses against targets $(x_2, \dots, x_{t+1})$ are summed in one pass rather than $t$ separate passes.
-- *Autoregressive generation*: Given an input prompt $x = (x_1, \dots, x_t)$, the first $t - 1$ components $p_1, \dots, p_{t-1}$ are discarded, and only the $t$-th component $p_t = \big(\pi_t \circ \mathcal{F}_\theta^{(t)}\big)(x) = f_\theta(x_1, \dots, x_t) \in \Delta^{|\mathcal{V}| - 1}$ is read out to select $x_{t+1}$ (deterministically via $x_{t+1} = \arg\max_{k \in \mathcal{V}} (p_t)_k$, or by sampling from $p_t$).
+$$
+(\pi_1, \dots, \pi_t) \circ \mathcal{F}_\theta^{(t + 1)}(x \cdot a) = \mathcal{F}_\theta^{(t)}(x).
+$$
 
-### 2.2 Exact Definition of "Causal" and What "Encoder" vs. "Decoder-Only" Really Mean
+Writing $(p_1, \dots, p_t) := \mathcal{F}_\theta^{(t)}(x_1, \dots, x_t)$, training and generation use this tuple in two distinct ways:
+- *Training*: Given a ground-truth token string $(x_1, \dots, x_t, x_{t+1})$, one forward pass of $\mathcal{F}_\theta^{(t)}$ computes all $t$ distributions $(p_1, \dots, p_t)$ in parallel because the $r$-th component depends only on $(x_1, \dots, x_r)$. Conditioning each next-token prediction on the ground-truth prefix $(x_1, \dots, x_r)$ rather than on the model's own sampled tokens is called *teacher forcing*; the single-pass parallelism across $r = 1, \dots, t$ comes from causality rather than from teacher forcing itself.
+- *Autoregressive generation*: Given a prompt $x = (x_1, \dots, x_t)$, the first $t - 1$ distributions $p_1, \dots, p_{t-1}$ are unused, and only $p_t = \big(\pi_t \circ \mathcal{F}_\theta^{(t)}\big)(x) = f_\theta(x_1, \dots, x_t) \in \Delta^{|\mathcal{V}| - 1}$ is used to select $x_{t+1}$ (via $\arg\max_{k \in \mathcal{V}} (p_t)_k$ or sampling from $p_t$).
 
-To guarantee that the $r$-th component $p_r = \big(\pi_r \circ \mathcal{F}_\theta^{(t)}\big)(x)$ depends only on $(x_1, \dots, x_r)$ and never on $(x_{r+1}, \dots, x_t)$, a Transformer constructs $\mathcal{F}_\theta^{(t)}$ as a composition of causal maps.
+### 2.2 Causal Maps, and What "Encoder" and "Decoder-Only" Mean
+
+To ensure that $\big(\pi_r \circ \mathcal{F}_\theta^{(t)}\big)(x)$ never depends on future tokens $(x_{r+1}, \dots, x_t)$, a Transformer builds $\mathcal{F}_\theta^{(t)}$ by composing causal sequence maps.
 
 ::: definition Definition 1 (Causal vs. Non-Causal Sequence Maps)
-Let $X, Y$ be sets and $t \in \Z_{\ge 1}$. A map $G : X^t \to Y^t$ is **causal** if for every $r \in \{1, \dots, t\}$, its $r$-th component map $G_r := \pi_r \circ G : X^t \to Y$ depends solely on $(u_1, \dots, u_r)$ and is constant with respect to $(u_{r+1}, \dots, u_t)$. When $X = Y = \R^d$ ($d > 1$) and $G$ is differentiable, identifying $(\R^d)^t \cong \R^{td}$ gives a $(td) \times (td)$ real Jacobian matrix $DG$ partitioned into $t \times t$ blocks $\frac{\partial G_r}{\partial u_s} \in \R^{d \times d}$; causality is equivalent to $\frac{\partial G_r}{\partial u_s} = 0$ for all $1 \le r < s \le t$, i.e., $DG$ is block lower-triangular:
+Let $X, Y$ be sets and $t \in \Z_{\ge 1}$. A map $G : X^t \to Y^t$ is **causal** if for every $r \in \{1, \dots, t\}$, its $r$-th component $G_r := \pi_r \circ G : X^t \to Y$ depends only on $(u_1, \dots, u_r)$ and is constant with respect to $(u_{r+1}, \dots, u_t)$. When $X = Y = \R^d$ and $G$ is differentiable, identifying $(\R^d)^t \cong \R^{td}$ yields a $(td) \times (td)$ Jacobian matrix $DG$ partitioned into $t \times t$ blocks $\frac{\partial G_r}{\partial u_s} \in \R^{d \times d}$; causality is equivalent to $\frac{\partial G_r}{\partial u_s} = 0$ for all $1 \le r < s \le t$, so $DG$ is block lower-triangular:
+
 $$
 DG(u_1, \dots, u_t) = \begin{pmatrix}
 \dfrac{\partial G_1}{\partial u_1} & 0 & \cdots & 0 \\[6pt]
@@ -74,120 +89,113 @@ DG(u_1, \dots, u_t) = \begin{pmatrix}
 \dfrac{\partial G_t}{\partial u_1} & \dfrac{\partial G_t}{\partial u_2} & \cdots & \dfrac{\partial G_t}{\partial u_t}
 \end{pmatrix} \in \R^{(td) \times (td)}.
 $$
-(Over $\R$, $DG$ is block lower-triangular rather than scalar lower-triangular because each diagonal block $\frac{\partial G_r}{\partial u_r} \in \R^{d \times d}$ mixes all $d$ coordinates within position $r$.) Conversely, $G$ is **non-causal** (or *bidirectional*) if upper-right blocks $\frac{\partial G_r}{\partial u_s}$ are nonzero for $s > r$, meaning output position $r$ reads future positions $s > r$ as well.
+
+($DG$ is block lower-triangular rather than scalar lower-triangular when $d > 1$ because each diagonal block $\frac{\partial G_r}{\partial u_r} \in \R^{d \times d}$ mixes all $d$ coordinates within position $r$.) By contrast, $G$ is **non-causal** (or *bidirectional*) if some block $\frac{\partial G_r}{\partial u_s}$ with $s > r$ is not identically zero.
 :::
 
-Two elementary properties follow immediately from Definition 1:
-1. *Cartesian power (position-wise) maps are causal*: Any product map $g^{\times t} : (\R^d)^t \to (\R^d)^t$ has a block-diagonal Jacobian ($\frac{\partial G_r}{\partial u_s} = 0$ for all $s \neq r$), hence is causal.
-2. *Closure under composition*: If $G_1 : X^t \to Y^t$ and $G_2 : Y^t \to Z^t$ are causal, then $G_2 \circ G_1 : X^t \to Z^t$ is causal.
+Any Cartesian power $\varphi^{\times t} : (\R^d)^t \to (\R^d)^t$ has a block-diagonal Jacobian ($\frac{\partial G_r}{\partial u_s} = 0$ for all $s \neq r$) and is therefore causal; moreover, if $G_1 : X^t \to Y^t$ and $G_2 : Y^t \to Z^t$ are causal, their composition $G_2 \circ G_1 : X^t \to Z^t$ is causal. Notice that Definition 1 is a fixed-length condition on $X^t$. The stronger **cross-length prefix consistency** relation $(\pi_1, \dots, \pi_t) \circ \mathcal{F}_\theta^{(t+1)}(x \cdot a) = \mathcal{F}_\theta^{(t)}(x)$ from Section 2.1 requires in addition that layers across different lengths $t$ and $t + 1$ compute matching prefix transformations. In the architecture of Sections 3–5, this holds because every sequence length $t \in \{1, \dots, T_{\max}\}$ reuses the same fixed-size weight matrices, no layer contains an operation parameterized by the total length $t$, and `RoPE` rotates position $s \le r$ using only its own index $s$.
 
-**Why "Decoder-Only" Means Purely Causal.** In an LLM, nothing is being decoded from a compressed code; the term is a holdover from the 2017 translation Transformer (Vaswani et al., 2017). There, the **encoder** mapped a complete source sentence via non-causal (bidirectional) self-attention, while the **decoder** generated the target left-to-right using causal self-attention (forbidding dependence on $s > r$) plus cross-attention into the encoder output (Section 4).
+**Why "Decoder-Only" Means Purely Causal.** In an LLM, nothing is being decoded from a compressed code; the term is a holdover from the 2017 translation Transformer (Vaswani et al., 2017). There, the **encoder** mapped a complete source sentence via non-causal (bidirectional) self-attention, while the **decoder** generated the target left-to-right using causal self-attention (forbidding dependence on $s > r$) plus cross-attention into the encoder output (absent in decoder-only models).
 
-Subsequent work (Liu et al., 2018; `GPT`, Radford et al., 2018) dropped both the encoder and cross-attention, concatenating prompt $(x_1, \dots, x_m)$ and reply $(x_{m+1}, \dots, x_t)$ into one stream in $\mathcal{V}^t$ processed solely by causal layers (Definition 1, so position $r$ is independent of $x_s$ for all $s > r$). Although intermediate prompt positions $r < m$ lose bidirectional context from $(x_{r+1}, \dots, x_m)$, generation starts at $r = m$, which already depends on the entire prompt $(x_1, \dots, x_m)$. In exchange for that mild restriction, a **decoder-only** stack shares a single set of parameters between prompt processing and generation, receives next-token supervision at every position, and satisfies strict prefix invariance—the algebraic property that makes incremental key–value (`KV`) caching possible during generation (Section 4).
+Subsequent work (Liu et al., 2018; `GPT`, Radford et al., 2018) dropped both the encoder and cross-attention, concatenating prompt $(x_1, \dots, x_{t_0})$ and reply $(x_{t_0+1}, \dots, x_t)$ into one stream in $\mathcal{V}^t$ processed solely by causal layers (Definition 1, so position $r$ is independent of $x_s$ for all $s > r$). Although intermediate prompt positions $r < t_0$ lose bidirectional context from $(x_{r+1}, \dots, x_{t_0})$, generation starts at $r = t_0$, which already depends on the entire prompt $(x_1, \dots, x_{t_0})$. In exchange for that mild restriction, a **decoder-only** stack shares a single set of parameters between prompt processing and generation, receives next-token supervision at every position during pretraining (whereas supervised fine-tuning typically masks prompt positions and supervises only reply tokens), and satisfies cross-length prefix consistency: the algebraic property that makes incremental key–value (`KV`) caching possible during generation (Section 4.3).
 
 ---
 
-## 3. Shared Ambient Space $\R^d$, the Residual Stream, and Boundary Maps
+## 3. Shared Vector Space $\R^d$, the Residual Stream, and Input/Output Maps
 
-### 3.1 Explicit Component Maps $h_r^{(\ell)}(x)$, the Residual Stream, and Non-Autonomy of Single Positions
+### 3.1 Component Maps $h_r^{(\ell)}(x)$, the Residual Stream, and Why a Single Position Is Not a Complete State
 
-In a generic feedforward network $\R^{n_0} \to \R^{n_1} \to \cdots \to \R^{n_L}$, each layer maps into a new vector space with an independent coordinate basis; vectors at layers $\ell_1 \neq \ell_2$ cannot be added or compared via inner products.
+In a generic feedforward network $\R^{n_0} \to \R^{n_1} \to \cdots \to \R^{n_L}$, there is no natural identification between distinct layers, so adding or comparing vectors from layers $\ell_1 \neq \ell_2$ has no intrinsic meaning.
 
-A Pre-Norm Transformer instead fixes one shared ambient Euclidean space $\R^d$ across all $L$ layers (in `Qwen2.5-1.5B-Instruct`, $d = 1536$ and $L = 28$, with layers indexed by $\ell \in \{0, 1, \dots, L - 1\}$). For each sequence length $t \in \{1, \dots, T_{\max}\}$, $\mathcal{F}_\theta^{(t)}$ factors as the composite chain
-
-$$
-\mathcal{V}^t \xrightarrow{\;E = e^{\times t}\;} (\R^d)^t \xrightarrow{\;F_0\;} (\R^d)^t \xrightarrow{\;F_1\;} \cdots \xrightarrow{\;F_{L-1}\;} (\R^d)^t \xrightarrow{\;\mathrm{Readout} = \psi_{\mathrm{out}}^{\times t}\;} \big(\Delta^{|\mathcal{V}| - 1}\big)^t,
-$$
-
-where $E = e^{\times t}$ and $\mathrm{Readout} = \psi_{\mathrm{out}}^{\times t}$ are genuine $t$-fold Cartesian product maps, and each layer $F_\ell = \Psi_{\ell, \mathrm{MLP}} \circ \Phi_{\ell, \mathrm{Attn}} : (\R^d)^t \to (\R^d)^t$ decomposes into:
-1. a causal (non-product) attention map $\Phi_{\ell, \mathrm{Attn}} : (\R^d)^t \to (\R^d)^t$ of the form $\mathrm{Id}_{(\R^d)^t} + \Delta_{\mathrm{Attn}}^{(\ell)}$; followed by
-2. a genuine Cartesian product MLP map $\Psi_{\ell, \mathrm{MLP}} = \big(\mathrm{Id}_{\R^d} + \Delta_{\mathrm{MLP}}^{(\ell)}\big)^{\times t} : (\R^d)^t \to (\R^d)^t$.
-
-Thus $\Phi_{\ell, \mathrm{Attn}}$ is the sole non-product map in the entire chain—every other building block acts independently on each of the $t$ factors of $(\R^d)^t$.
-
-![Figure 0: Global composite map factorization of a Pre-Norm decoder-only Transformer and the internal two-branch additive update of layer F_l, highlighting the 1 + 2L = 57 matrices writing into the shared ambient space R^1536.](../assets/figures/fig0_decoder_only_architecture.svg)
-
-To make every intermediate vector symbol completely explicit, define for each $\ell \in \{0, 1, \dots, L\}$ the partial composite map from $\mathcal{V}^t$ into $(\R^d)^t$:
+A Pre-Norm Transformer instead fixes one shared ambient vector space $\R^d$ across all $L$ layers ($d = 1536$ and $L = 28$ in `Qwen2.5-1.5B-Instruct`, indexed by $\ell \in \{0, \dots, L - 1\}$). For each sequence length $t \in \{1, \dots, T_{\max}\}$, $\mathcal{F}_\theta^{(t)}$ factors as the composition
 
 $$
-\mathcal{H}^{(\ell)} := F_{\ell - 1} \circ \cdots \circ F_0 \circ E : \mathcal{V}^t \longrightarrow (\R^d)^t \qquad \big(\text{with } \mathcal{H}^{(0)} := E = e^{\times t}\big),
+\mathcal{V}^t \xrightarrow{\;\mathcal{E} = e^{\times t}\;} (\R^d)^t \xrightarrow{\;F_0\;} (\R^d)^t \xrightarrow{\;F_1\;} \cdots \xrightarrow{\;F_{L-1}\;} (\R^d)^t \xrightarrow{\;\mathrm{Readout} = \psi_{\mathrm{out}}^{\times t}\;} \big(\Delta^{|\mathcal{V}| - 1}\big)^t,
 $$
 
-and the mid-layer (post-attention) composite map $\widetilde{\mathcal{H}}^{(\ell)} := \Phi_{\ell, \mathrm{Attn}} \circ \mathcal{H}^{(\ell)} : \mathcal{V}^t \to (\R^d)^t$. Given an input sequence $x = (x_1, \dots, x_t) \in \mathcal{V}^t$:
-- $H^{(\ell)}(x) := \mathcal{H}^{(\ell)}(x) \in (\R^d)^t$ and $\widetilde{H}^{(\ell)}(x) := \widetilde{\mathcal{H}}^{(\ell)}(x) \in (\R^d)^t$ denote the full $t$-tuples in $(\R^d)^t$ at the entry and midpoint of layer $\ell$;
-- For each position $r \in \{1, \dots, t\}$, applying the $r$-th factor projection $\pi_r : (\R^d)^t \to \R^d$ defines the component vectors
+where $\mathcal{E} = e^{\times t}$ and $\mathrm{Readout} = \psi_{\mathrm{out}}^{\times t}$ are $t$-fold Cartesian powers, and each layer $F_\ell = \Psi_{\ell, \mathrm{MLP}} \circ \Phi_{\ell, \mathrm{Attn}} : (\R^d)^t \to (\R^d)^t$ is the composition of a causal (non-product) attention map $\Phi_{\ell, \mathrm{Attn}} = \mathrm{Id}_{(\R^d)^t} + \Delta_{\mathrm{Attn}}^{(\ell)}$ followed by a Cartesian-power MLP map $\Psi_{\ell, \mathrm{MLP}} = \big(\mathrm{Id}_{\R^d} + \Delta_{\mathrm{MLP}}^{(\ell)}\big)^{\times t}$. Thus the attention maps $\Phi_{\ell, \mathrm{Attn}}$ ($\ell = 0, \dots, L - 1$) are the only non-product maps in the chain; every other block applies a single vector map independently to each of the $t$ coordinates of $(\R^d)^t$.
+
+![Block diagram of Qwen2.5-1.5B global chain and single-layer additive residual branches](../assets/figures/fig0_decoder_only_architecture.svg "Figure 0: Sequence-level map factorization of `Qwen2.5-1.5B-Instruct` ($d = 1536$, $L = 28$) and the single-layer residual update $F_\ell = \Psi_{\ell, \mathrm{MLP}} \circ \Phi_{\ell, \mathrm{Attn}}$, showing the $1 + 2L = 57$ matrices ($W_E$, $W_O^{(\ell)}$, $W_{\mathrm{down}}^{(\ell)}$) that write additively into $\R^{1536}$.")
+
+To name every intermediate state, define for each $\ell \in \{0, \dots, L\}$ the partial composite map
+
+$$
+\mathcal{H}^{(\ell)} := F_{\ell - 1} \circ \cdots \circ F_0 \circ \mathcal{E} : \mathcal{V}^t \longrightarrow (\R^d)^t \qquad \big(\text{with } \mathcal{H}^{(0)} := \mathcal{E} = e^{\times t}\big),
+$$
+
+and for $\ell \in \{0, \dots, L - 1\}$ the mid-layer (post-attention) composite map $\widetilde{\mathcal{H}}^{(\ell)} := \Phi_{\ell, \mathrm{Attn}} \circ \mathcal{H}^{(\ell)} : \mathcal{V}^t \to (\R^d)^t$. On an input $x = (x_1, \dots, x_t) \in \mathcal{V}^t$, we write $H^{(\ell)}(x) := \mathcal{H}^{(\ell)}(x) \in (\R^d)^t$ and $\widetilde{H}^{(\ell)}(x) := \widetilde{\mathcal{H}}^{(\ell)}(x) \in (\R^d)^t$, and project onto position $r \in \{1, \dots, t\}$ via $\pi_r : (\R^d)^t \to \R^d$:
 
 $$
 h_r^{(\ell)}(x) := \big(\pi_r \circ \mathcal{H}^{(\ell)}\big)(x) \in \R^d, \qquad
 \tilde{h}_r^{(\ell)}(x) := \big(\pi_r \circ \widetilde{\mathcal{H}}^{(\ell)}\big)(x) \in \R^d,
 $$
 
-so that $H^{(\ell)}(x) = \big(h_1^{(\ell)}(x), \dots, h_t^{(\ell)}(x)\big) \in (\R^d)^t$. (When $x \in \mathcal{V}^t$ is fixed in context, we abbreviate $h_r^{(\ell)}(x)$ and $\tilde{h}_r^{(\ell)}(x)$ by $h_r^{(\ell)}$ and $\tilde{h}_r^{(\ell)}$. In PyTorch / HuggingFace code, $H^{(\ell)}(x)$ is called the layer-$\ell$ *hidden state*; in mechanistic interpretability, the partial sums $h_r^{(\ell)}(x)$ and $\tilde{h}_r^{(\ell)}(x)$ are called the pre-attention and mid-layer residual states, `resid_pre` and `resid_mid`.)
+so $H^{(\ell)}(x) = \big(h_1^{(\ell)}(x), \dots, h_t^{(\ell)}(x)\big)$. (When $x$ is fixed, we abbreviate $h_r^{(\ell)}(x)$ and $\tilde{h}_r^{(\ell)}(x)$ by $h_r^{(\ell)}$ and $\tilde{h}_r^{(\ell)}$. In mechanistic interpretability, $h_r^{(\ell)}$ and $\tilde{h}_r^{(\ell)}$ are called `resid_pre` and `resid_mid`. In HuggingFace `transformers`, `output_hidden_states` returns the tuple of sequence states, except that its final entry `hidden_states[-1]` already includes the final `RMSNorm`, corresponding to $N_{\gamma_{\mathrm{final}}}^{\times t}\!\big(H^{(L)}(x)\big)$ rather than raw $H^{(L)}(x)$.)
+<!-- VERIFY V3: Confirmed in local transformers 5.27.1 Qwen2Model.forward: hidden_states = self.norm(hidden_states) runs before the final hidden state is captured, so hidden_states[-1] equals N_{\gamma_final}(H^(L)); verify if an older transformers version is targeted. -->
 
-In terms of these components, layer $\ell$ updates each position $r \in \{1, \dots, t\}$ additively via
+At position $r \in \{1, \dots, t\}$, layer $\ell$ acts by two successive vector additions in $\R^d$:
 
 $$
 \tilde{h}_r^{(\ell)}(x) = h_r^{(\ell)}(x) + \Delta_{\mathrm{Attn}, r}^{(\ell)}\!\Big(h_1^{(\ell)}(x), \dots, h_r^{(\ell)}(x)\Big), \qquad
 h_r^{(\ell + 1)}(x) = \tilde{h}_r^{(\ell)}(x) + \Delta_{\mathrm{MLP}}^{(\ell)}\!\Big(\tilde{h}_r^{(\ell)}(x)\Big).
 $$
 
-Two structural distinctions should be kept sharp:
-- *Ambient space vs. residual stream*: $\R^d$ (or $(\R^d)^t$ across the whole sequence) is the fixed ambient Euclidean space, whereas the **residual stream** refers to the discrete additive state trajectory $\big(H^{(0)}(x),\, \widetilde{H}^{(0)}(x),\, H^{(1)}(x),\, \dots,\, H^{(L)}(x)\big)$ evolving in $(\R^d)^t$ by successive residual additions.
-- *Autonomy on $(\R^d)^t$ vs. non-autonomy at a single position $r$*: On the full product space $(\R^d)^t$, the evolution $H^{(\ell+1)}(x) = F_\ell\big(H^{(\ell)}(x)\big)$ is an autonomous discrete dynamical system: $H^{(L)}(x)$ is uniquely determined by $H^{(\ell_0)}(x)$ for any $\ell_0 \le L$. By contrast, at a single fixed position such as the terminal index $r = t$, the vector $h_t^{(L)}(x) \in \R^d$ is *not* determined by $h_t^{(\ell_0)}(x) \in \R^d$ alone ($\ell_0 < L$): at every subsequent layer $\ell \ge \ell_0$, $\Delta_{\mathrm{Attn}, t}^{(\ell)}$ depends on all $t$ components $\big(h_1^{(\ell)}(x), \dots, h_t^{(\ell)}(x)\big)$ and continuously injects information from earlier positions $1 \le s < t$ into position $t$.
+Here $\R^d$ (or $(\R^d)^t$ sequence-wide) is the fixed ambient Euclidean space, whereas the **residual stream** is the discrete additive state trajectory $\big(H^{(0)}(x),\, \widetilde{H}^{(0)}(x),\, H^{(1)}(x),\, \dots,\, H^{(L)}(x)\big)$ evolving in $(\R^d)^t$. On the full product space $(\R^d)^t$, $H^{(\ell)}(x)$ is a complete state: $H^{(L)}(x) = (F_{L-1} \circ \cdots \circ F_{\ell_0})\big(H^{(\ell_0)}(x)\big)$ for any $0 \le \ell_0 \le L$ (because each layer $F_\ell$ has distinct weights, this is a non-autonomous, layer-dependent discrete dynamical system). By contrast, a single position component is not a complete state: $h_t^{(L)}(x) \in \R^d$ is not determined by $h_t^{(\ell_0)}(x)$ alone for $\ell_0 < L$, because at every subsequent layer $\ell \ge \ell_0$ the attention increment $\Delta_{\mathrm{Attn}, t}^{(\ell)}$ reads all prefix components $h_1^{(\ell)}(x), \dots, h_t^{(\ell)}(x)$.
 
-Because the unattenuated identity skip connection $\mathrm{Id}_{\R^d}$ preserves a single coordinate system on $\R^d$ from layer $0$ to layer $L$, three linear-algebraic operations are canonically well-defined:
-1. *Cross-layer inner products*: Any two component vectors $h_r^{(\ell_1)}(x), h_r^{(\ell_2)}(x) \in \R^d$ ($\ell_1 \neq \ell_2$) inhabit the same inner-product space, making cross-layer cosine alignment $\cos\big(v^{(\ell_1)}, v^{(\ell_2)}\big)$ geometrically well-defined.
-2. *Direct cross-layer subspace relay*: A shallow module at layer $\ell_1$ can write a vector into a subspace $\mathcal{U} \subset \R^d$ at position $s$ that passes unchanged through $\mathrm{Id}_{\R^d}$ until a deep attention head at layer $\ell_2 > \ell_1$ and position $r \ge s$ reads directly from $\mathcal{U}$ (as in two-layer induction circuits).
-3. *Global subspace confinement*: Restricting the image of every additive writer into a fixed subspace $\mathcal{U} \subset \R^d$ (such as a hyperplane $\hat{v}^\perp$) confines $H^{(\ell)}(x) \in \mathcal{U}^t \subset (\R^d)^t$ across all layers and all positions by closure of $\mathcal{U}$ under addition (as in zero-hook weight orthogonalization).
+Because the identity skip path $\mathrm{Id}_{\R^d}$ preserves one coordinate system across all $L$ layers, vectors $h_r^{(\ell_1)}(x), h_r^{(\ell_2)}(x) \in \R^d$ from different layers $\ell_1 \neq \ell_2$ lie in the same inner-product space, so $\cos\big(h_r^{(\ell_1)}(x), h_r^{(\ell_2)}(x)\big)$ is algebraically well-defined (though whether high cross-layer cosine alignment reflects shared semantic features remains an empirical question). Likewise, a vector written into a subspace $\mathcal{U} \subset \R^d$ at layer $\ell_1$ and position $s$ persists as an additive summand in $h_s^{(\ell_2)}(x)$ for $\ell_2 > \ell_1$, with the caveats that intermediate writers in layers $\ell_1 < j < \ell_2$ may also write into $\mathcal{U}$ (reinforcing or canceling it) and any reader at layer $\ell_2$ observes the sum only after `RMSNorm` rescaling. Finally, if the image of every additive writer ($W_E^\top$, $W_O^{(\ell)}$, $W_{\mathrm{down}}^{(\ell)}$) is contained in a linear subspace $\mathcal{U} \subset \R^d$, closure of $\mathcal{U}$ under addition confines $H^{(\ell)}(x) \in \mathcal{U}^t$ across all layers and inputs.
 
 ::: note Historical Remark (How All Layers Came to Be Viewed as Sharing One Vector Space)
-Treating every layer as acting on a single shared vector space $\R^d$ emerged in four steps between 2015 and 2021:
+Viewing all layers as reading from and writing to a single shared vector space $\R^d$ developed across four stages:
 
-1. *Additive identity skip connections (2015–2018)*: He et al. (*ResNet*, CVPR 2016; ECCV 2016) replaced sequential layer maps $h^{(\ell+1)} = \Phi_\ell(W^{(\ell)} h^{(\ell)})$ with additive perturbations of the identity, $h^{(\ell+1)} = h^{(\ell)} + \Delta_\ell(h^{(\ell)})$ (calling $\Delta_\ell$ the *residual*), originally to prevent gradient degradation. Veit, Wilber, and Belongie (NeurIPS 2016) observed that unrolling this recursion expands the output into an additive sum over paths, while Weinan E (2017) and Chen et al. (*Neural ODEs*, NeurIPS 2018) formulated equal-width residual blocks as Euler discretization on a fixed phase space.
-2. *From Post-Norm to Pre-Norm Transformers (2017 $\to$ 2019)*: Although Vaswani et al. (NeurIPS 2017) used equal-width $\R^d$ layers, their Post-LayerNorm rule $h^{(\ell+1)} = \mathrm{LN}\big(h^{(\ell)} + \Delta_\ell(h^{(\ell)})\big)$ applied a nonlinear rescaling directly on the main path at every layer, breaking pure additive telescoping. Moving normalization inside each residual branch—$h^{(\ell+1)} = h^{(\ell)} + \Delta_\ell(\mathrm{Norm}(h^{(\ell)}))$, adopted in Baevski & Auli (2019) and GPT-2 (Radford et al., 2019) and standard in modern LLMs (`Llama`, `Qwen`)—turned the main backbone into an exact identity map $\mathrm{Id}_{(\R^d)^t}$ from layer $0$ to layer $L$.
-3. *Empirical shared-basis alignment (Logit Lens, 2020)*: `nostalgebraist` (2020) applied the final unembedding matrix $W_U$ directly to intermediate GPT-2 states $h_r^{(\ell)}(x)$ ($\ell < L$), demonstrating empirically that intermediate representations evolve incrementally within the same coordinate basis as the final readout on $\R^d$.
-4. *Formalization of the residual stream (Anthropic, Dec 2021)*: Elhage, Nanda, Olsson et al. (*A Mathematical Framework for Transformer Circuits*, 2021) coined the term **residual stream** and established the modern mechanistic-interpretability viewpoint: $\R^d$ is a single shared vector space across all layers into which attention heads ($W_O^{(\ell, a)}$) and MLPs ($W_{\mathrm{down}}^{(\ell)}$) read and write low-rank subspaces, licensing direct cross-layer matrix products such as $W_K^{(\ell_2)} W_O^{(\ell_1)}$.
+1. *Additive identity skip connections (2015–2018)*: He et al. (*ResNet*, 2016a; 2016b) replaced plain layer compositions $h^{(\ell+1)} = \mathrm{act}\big(W^{(\ell)} h^{(\ell)}\big)$ with additive perturbations of the identity, $h^{(\ell+1)} = h^{(\ell)} + \Delta_\ell(h^{(\ell)})$, to address the *degradation problem* (deeper plain networks converging to higher *training* error, which He et al. argued is not caused by vanishing gradients). Veit, Wilber, and Belongie (2016) expanded the unrolled recursion as an ensemble-like sum over paths, while E (2017) and Chen et al. (2018) interpreted equal-width residual blocks as forward Euler steps on a single phase space.
+2. *From Post-Norm to Pre-Norm Transformers (2016–2020)*: Building on the pre-activation residual block of He et al. (2016b), later Transformer designs modified the Post-LayerNorm update $h^{(\ell+1)} = \mathrm{LN}\big(h^{(\ell)} + \Delta_\ell(h^{(\ell)})\big)$ of Vaswani et al. (2017), which applied a nonlinear rescaling along the main path at every layer. Moving normalization inside each residual branch, $h^{(\ell+1)} = h^{(\ell)} + \Delta_\ell\big(\mathrm{Norm}(h^{(\ell)})\big)$, as adopted and analyzed in Baevski & Auli (2019), Wang et al. (2019), `GPT-2` (Radford et al., 2019), and Xiong et al. (2020), made the skip path an identity map $\mathrm{Id}_{(\R^d)^t}$ from layer $0$ to layer $L$. <!-- VERIFY V6: Check full bibliographic details for Wang et al. (ACL 2019) and Xiong et al. (ICML 2020) in References. -->
+3. *Intermediate vocabulary lenses (2020–2023)*: `nostalgebraist` (2020) applied the final layer normalization and unembedding matrix ($\psi_{\mathrm{out}}$ without `Softmax`) to intermediate `GPT-2` states $h_r^{(\ell)}(x)$ ($\ell < L$), suggesting that representations evolve incrementally toward the readout basis, although raw logit-lens projections are often biased or unreliable in early layers and motivated learned per-layer affine probes in the Tuned Lens (Belrose et al., 2023). <!-- VERIFY V1: Confirm against nostalgebraist (2020) original post that ln_f was applied prior to W_U in the baseline logit lens definition. -->
+4. *Circuit formulation (2021)*: Elhage et al. (2021) popularized the term **residual stream** and modeled attention heads ($W_O^{(\ell, a)}$) and MLPs ($W_{\mathrm{down}}^{(\ell)}$) as low-rank operators reading from and writing into a common $\R^d$, analyzing cross-layer matrix products such as $W_K^{(\ell_2)} W_O^{(\ell_1)}$. <!-- VERIFY V2: Confirm whether Elhage et al. (2021) coined "residual stream" or popularized earlier internal usage. -->
 :::
 
-### 3.2 Boundary Product Maps ($E = e^{\times t}$ and $\mathrm{Readout} = \psi_{\mathrm{out}}^{\times t}$) and Spherical `RMSNorm`
+### 3.2 Embedding, RMSNorm, and Readout
 
-**Token Embedding ($E = e^{\times t} : \mathcal{V}^t \to (\R^d)^t$).** An embedding matrix $E \in \R^{|\mathcal{V}| \times d}$ defines the single-token lookup $e : \mathcal{V} \to \R^d$ sending token $k \in \mathcal{V}$ to the $k$-th row transposed, $e(k) := (E_{k, \cdot})^\top \in \R^d$. Its $t$-fold Cartesian power initializes $H^{(0)}(x)$ at layer $0$:
-
-$$
-H^{(0)}(x) = e^{\times t}(x_1, \dots, x_t) = \big(e(x_1), \dots, e(x_t)\big) \in (\R^d)^t, \qquad h_r^{(0)}(x) = e(x_r).
-$$
-
-**Spherical Radial Normalization (`RMSNorm`).** Before a vector $h \in \R^d$ is read by any attention block, MLP block, or final readout, it passes through a smooth normalization map $N_\gamma : \R^d \to \R^d$ parameterized by a scale vector $\gamma = (\gamma_1, \dots, \gamma_d)^\top \in \R^d$ and constant $\varepsilon > 0$ ($\varepsilon = 10^{-6}$ in `Qwen2.5`):
+**Token Embedding ($\mathcal{E} = e^{\times t} : \mathcal{V}^t \to (\R^d)^t$).** The embedding table $W_E \in \R^{|\mathcal{V}| \times d}$ defines single-token row lookup $e : \mathcal{V} \to \R^d$, $e(k) := (W_{E, k, \cdot})^\top \in \R^d$. Applying $e^{\times t}$ initializes layer $0$:
 
 $$
-N_\gamma(h) := \frac{1}{\sqrt{\frac{1}{d}\norm{h}_2^2 + \varepsilon}} \, (\gamma \odot h) = \operatorname{diag}(\gamma)\,\frac{\sqrt{d}\, h}{\sqrt{\norm{h}_2^2 + d\varepsilon}},
+H^{(0)}(x) = \mathcal{E}(x_1, \dots, x_t) = \big(e(x_1), \dots, e(x_t)\big) \in (\R^d)^t, \qquad h_r^{(0)}(x) = e(x_r).
 $$
 
-where $(a \odot b)_i := a_i b_i$ is coordinate-wise (Hadamard) multiplication in the standard basis of $\R^d$. Each factor in $N_\gamma$ has a specific role:
-- *Radius $\sqrt{d}$ instead of $1$*: Projecting onto the unit sphere $S^{d-1}$ would force $\sum_{i=1}^d x_i^2 = 1$, shrinking typical coordinates to $|x_i| \sim 1 / \sqrt{d} \approx 0.0255$ (for $d = 1536$). Dividing by the root-mean-square $\sqrt{\frac{1}{d}\norm{h}_2^2}$ projects $\R^d \setminus \{0\}$ radially onto the sphere $\sqrt{d}\, S^{d-1}$ of radius $\sqrt{d} \approx 39.19$, keeping the mean squared coordinate equal to $\frac{1}{d}\sum_{i=1}^d x_i^2 = 1$ ($O(1)$ coordinate scale independent of $d$).
-- *Regularizer $+\varepsilon$*: Pure radial projection $h \mapsto \sqrt{d}\, h / \norm{h}_2$ is singular at $h = 0$; adding $\varepsilon = 10^{-6}$ makes $N_\gamma \in C^\infty(\R^d, \R^d)$ everywhere while leaving vectors with $\frac{1}{d}\norm{h}_2^2 \gg \varepsilon$ virtually on $\sqrt{d}\, S^{d-1}$.
-- *Diagonal rescaling $\operatorname{diag}(\gamma)$*: At inference time, $N_\gamma(h)$ is always immediately left-multiplied by a linear matrix $W$, so matrix associativity $W \operatorname{diag}(\gamma) = \widetilde{W}$ makes $\gamma$ algebraically absorbable into the columns of $W$. During gradient-based training, however, $\gamma_i$ aggregates gradients across an entire column of $W$ at once and escapes the Frobenius weight-decay penalty $\frac{\lambda}{2}\norm{W}_F^2$ applied to large matrices.
-
-**Final Unembedding Readout ($\mathrm{Readout} = \psi_{\mathrm{out}}^{\times t} : (\R^d)^t \to (\Delta^{|\mathcal{V}| - 1})^t$).** Define the single-vector readout map $\psi_{\mathrm{out}} := \mathrm{Softmax} \circ W_U \circ N_{\gamma_{\mathrm{final}}} : \R^d \to \Delta^{|\mathcal{V}| - 1}$. Concretely, for each position $r \in \{1, \dots, t\}$, the layer-$L$ component $h_r^{(L)}(x) \in \R^d$ is normalized via $\tilde{h}_r^{\mathrm{final}}(x) := N_{\gamma_{\mathrm{final}}}\!\big(h_r^{(L)}(x)\big) \in \R^d$, mapped to **logits** $z_r := W_U \tilde{h}_r^{\mathrm{final}}(x) \in \R^{|\mathcal{V}|}$ by the unembedding matrix $W_U \in \R^{|\mathcal{V}| \times d}$ (in `Qwen2.5-1.5B-Instruct`, `tie_word_embeddings = True`, so $W_U = E$), and mapped into the open probability simplex via $\mathrm{Softmax} : \R^{|\mathcal{V}|} \to \Delta^{|\mathcal{V}| - 1}$:
+**RMSNorm.** Before any residual vector $h \in \R^d$ enters an attention block, an MLP block, or the final unembedding matrix, it passes through root-mean-square normalization $N_\gamma : \R^d \to \R^d$ parameterized by a gain vector $\gamma = (\gamma_1, \dots, \gamma_d)^\top \in \R^d$ and $\varepsilon > 0$ ($\varepsilon = 10^{-6}$ in `Qwen2.5`):
 
 $$
-z_{r, k} = \ip{w_{U, k}}{\tilde{h}_r^{\mathrm{final}}(x)}, \qquad
-(p_r)_k = \mathrm{Softmax}(z_r)_k := \frac{\exp(z_{r, k})}{\sum_{j=1}^{|\mathcal{V}|} \exp(z_{r, j})} \in (0, 1) \qquad (k \in \mathcal{V}),
+N_\gamma(h) := \frac{1}{\sqrt{\frac{1}{d}\norm{h}_2^2 + \varepsilon}} \, (\gamma \odot h) = \operatorname{diag}(\gamma)\,\frac{\sqrt{d}\, h}{\sqrt{\norm{h}_2^2 + d\varepsilon}}.
 $$
 
-where $w_{U, k} := (W_{U, k, \cdot})^\top \in \R^d$ denotes the $k$-th token's readout vector. In particular, at the last position $r = t$, we recover the Section 1 map via $f_\theta(x_1, \dots, x_t) = \big(\pi_t \circ \mathcal{F}_\theta^{(t)}\big)(x) = \psi_{\mathrm{out}}\!\big(h_t^{(L)}(x)\big) \in \Delta^{|\mathcal{V}| - 1}$.
+Projecting onto the unit sphere $S^{d-1}$ would force $\sum_{i=1}^d u_i^2 = 1$ and shrink typical coordinates to $|u_i| \sim 1 / \sqrt{d} \approx 0.0255$ at $d = 1536$; dividing by $\sqrt{\frac{1}{d}\norm{h}_2^2}$ instead projects $\R^d \setminus \{0\}$ radially onto the sphere $\sqrt{d}\, S^{d-1}$ of radius $\sqrt{d} \approx 39.19$, keeping the mean squared coordinate near $1$ prior to $\gamma$. Adding $\varepsilon = 10^{-6}$ removes the singularity at $h = 0$ so that $N_\gamma \in C^\infty(\R^d, \R^d)$ everywhere. Finally, at inference time $N_\gamma(h)$ is followed by a linear map $W$, so $W \operatorname{diag}(\gamma)$ could be absorbed into the columns of an unconstrained matrix $W$ (with the caveat that under tied embeddings $W_U = W_E$, absorbing $\gamma_{\mathrm{final}}$ into $W_U$ would break weight tying with $W_E$). During training, $\gamma_i$ updates an entire coordinate axis at once, and in many training recipes normalization gains are excluded from Frobenius weight decay.
+<!-- VERIFY V5: Qwen2.5 pretraining weight-decay exclusions for RMSNorm gains are not publicly specified in config.json; phrased as common training practice. -->
+
+**Final Unembedding Readout ($\mathrm{Readout} = \psi_{\mathrm{out}}^{\times t} : (\R^d)^t \to (\Delta^{|\mathcal{V}| - 1})^t$).** Define the single-vector readout $\psi_{\mathrm{out}} := \mathrm{Softmax} \circ W_U \circ N_{\gamma_{\mathrm{final}}} : \R^d \to \Delta^{|\mathcal{V}| - 1}$. At each position $r \in \{1, \dots, t\}$, the layer-$L$ vector $h_r^{(L)}(x) \in \R^d$ is normalized to $\bar{h}_r(x) := N_{\gamma_{\mathrm{final}}}\!\big(h_r^{(L)}(x)\big) \in \R^d$, mapped to **logits** $z_r := W_U \bar{h}_r(x) \in \R^{|\mathcal{V}|}$ by $W_U \in \R^{|\mathcal{V}| \times d}$ (in `Qwen2.5-1.5B-Instruct`, `tie_word_embeddings = True`, so $W_U = W_E$), and mapped into the open simplex via $\mathrm{Softmax} : \R^{|\mathcal{V}|} \to \Delta^{|\mathcal{V}| - 1}$:
+
+$$
+z_{r, k} = \ip{w_{U, k}}{\bar{h}_r(x)}, \qquad
+(p_r)_k = \mathrm{Softmax}(z_r)_k := \frac{\exp(z_{r, k})}{\sum_{j \in \mathcal{V}} \exp(z_{r, j})} \in (0, 1) \qquad (k \in \mathcal{V}),
+$$
+
+where $w_{U, k} := (W_{U, k, \cdot})^\top \in \R^d$ is the $k$-th readout row vector. Evaluating at $r = t$ recovers $f_\theta(x_1, \dots, x_t) = \big(\pi_t \circ \mathcal{F}_\theta^{(t)}\big)(x) = \psi_{\mathrm{out}}\!\big(h_t^{(L)}(x)\big)$.
 
 ---
 
 ## 4. Attention Heads: Grouped-Query Attention, RoPE, and QK/OV Decomposition
 
-Attention ($\Phi_{\ell, \mathrm{Attn}} : (\R^d)^t \to (\R^d)^t$) is the only non-product map in the entire network, coupling distinct sequence positions $1 \le s \le r$. Fix layer $\ell \in \{0, \dots, L - 1\}$, an input $x \in \mathcal{V}^t$, and write $y_s^{(\ell)} := N_{\gamma_{\ell, \mathrm{attn}}}\!\big(h_s^{(\ell)}(x)\big) \in \R^d$ for the normalized residual input at position $s \in \{1, \dots, t\}$.
+The attention maps $\Phi_{\ell, \mathrm{Attn}} : (\R^d)^t \to (\R^d)^t$ ($\ell = 0, \dots, L - 1$) are the only non-product maps in the network, coupling sequence positions $1 \le s \le r$. Fix layer $\ell \in \{0, \dots, L - 1\}$, an input $x \in \mathcal{V}^t$, and write $y_s^{(\ell)} := N_{\gamma_{\ell, \mathrm{attn}}}\!\big(h_s^{(\ell)}(x)\big) \in \R^d$ for the normalized residual vector at position $s \in \{1, \dots, t\}$.
 
 ### 4.1 Multi-Head and Grouped-Query Subspace Splitting
 
-Let $H_q \in \Z_{\ge 1}$ be the number of **query heads** and $d_k := d / H_q$ the per-head subspace dimension (in `Qwen2.5-1.5B-Instruct`, $H_q = 12$ and $d_k = 128$, so $H_q d_k = 1536 = d$). Under **Grouped-Query Attention (GQA)** (Ainslie et al., 2023), the $H_q$ query heads are partitioned into $H_{kv}$ equal groups sharing key and value projections ($H_{kv} = 2$ in `Qwen2.5-1.5B-Instruct`, with group index map $g : \{0, \dots, H_q - 1\} \to \{0, \dots, H_{kv} - 1\}$ given by $g(a) := \lfloor a / 6 \rfloor$; standard Multi-Head Attention is the special case $H_{kv} = H_q$ and $g(a) = a$).
+Let $n_q \in \Z_{\ge 1}$ be the number of **query heads** and $d_k \in \Z_{\ge 1}$ the per-head dimension. In general Transformer architectures $d_k$ need not equal $d / n_q$, though in `Qwen2.5-1.5B-Instruct` we have $n_q = 12$ and $d_k = 128 = d / n_q$, so $n_q d_k = 1536 = d$. Under **Grouped-Query Attention (GQA)** (Ainslie et al., 2023), the $n_q$ query heads are partitioned into $n_{kv}$ equal groups ($n_{kv}$ dividing $n_q$) that share key and value projections, indexed by
 
-For each query head $a \in \{0, \dots, H_q - 1\}$ and its assigned key-value group $g(a) \in \{0, \dots, H_{kv} - 1\}$, affine maps from $\R^d$ to $\R^{d_k}$ produce a query, key, and value vector at each position $s \in \{1, \dots, t\}$:
+$$
+g : \{0, \dots, n_q - 1\} \longrightarrow \{0, \dots, n_{kv} - 1\}, \qquad g(a) := \left\lfloor \frac{a \, n_{kv}}{n_q} \right\rfloor.
+$$
+
+In `Qwen2.5-1.5B-Instruct`, $n_{kv} = 2$, so $g(a) = \lfloor a / 6 \rfloor$ pairs heads $\{0,\dots,5\}$ with group $0$ and $\{6,\dots,11\}$ with group $1$; standard Multi-Head Attention (MHA) is the special case $n_{kv} = n_q$, where $g(a) = a$.
+
+For each query head $a \in \{0, \dots, n_q - 1\}$ and group $g(a)$, affine maps from $\R^d$ to $\R^{d_k}$ produce query, key, and value vectors at each position $s \in \{1, \dots, t\}$:
 
 $$
 \begin{aligned}
@@ -197,168 +205,207 @@ v_s^{(\ell, g(a))} &:= W_V^{(\ell, g(a))} y_s^{(\ell)} + b_V^{(\ell, g(a))} \in 
 \end{aligned}
 $$
 
-### 4.2 Rotary Position Embedding (`RoPE`) as an Orthogonal Group Homomorphism
+### 4.2 Rotary Position Embedding (RoPE) as an Orthogonal Group Homomorphism
 
-Without positional structure, the Euclidean inner product $\ip{q_r^{(\ell, a)}}{k_s^{(\ell, g(a))}}$ would be invariant under arbitrary permutations of the prefix $\{1, \dots, r - 1\}$. Following Su et al. (2024), `Qwen2.5` injects relative position via a group homomorphism from the additive integers into the orthogonal group,
+Without any positional encoding, the first attention layer's output at position $r$ would be invariant under permutations of the preceding tokens $x_1, \dots, x_{r-1}$, since at $\ell = 0$ it depends on the prefix only through the multiset $\big\{\big(k_s^{(0, g(a))}, v_s^{(0, g(a))}\big)\big\}_{1 \le s \le r}$ with $q_r^{(0, a)}$ fixed by $x_r$. Deeper causal layers break this permutation symmetry on their own because earlier positions aggregate over different prefix lengths, which allows decoder-only models without positional encodings to learn positional information implicitly (Haviv et al., 2022). Following Su et al. (2024), `Qwen2.5` supplies relative position through a group homomorphism from the additive integers into the orthogonal group,
 
 $$
 \rho : (\Z, +) \longrightarrow SO(2)^{d_k / 2} \subset O(d_k).
 $$
 
-Specifically, let $\{e_0, \dots, e_{d_k - 1}\}$ be the standard basis of $\R^{d_k}$ ($d_k = 128$ even). Under the half-split coordinate pairing used in `Qwen2`, $\R^{d_k}$ decomposes into $d_k / 2 = 64$ mutually orthogonal $2$-planes $\bigoplus_{j=0}^{d_k/2 - 1} \spanv\{e_j, e_{j + d_k/2}\}$. With geometric angular frequencies $\omega_j := 10^{-6 \cdot (2j / d_k)}$ for $j \in \{0, \dots, 63\}$, the operator $\rho(m) \in O(d_k)$ acts on the $j$-th $2$-plane by rotation through angle $m \omega_j$:
+To match HuggingFace's `rotate_half` indexing on $\R^{d_k}$ ($d_k = 128$ even), we index the standard basis of $\R^{d_k}$ from $0$ as $\{\mathbf{e}_0, \dots, \mathbf{e}_{d_k - 1}\}$. Under half-split coordinate pairing, $\R^{d_k}$ decomposes into $d_k / 2 = 64$ mutually orthogonal $2$-planes $\bigoplus_{j=0}^{d_k/2 - 1} \spanv\{\mathbf{e}_j, \mathbf{e}_{j + d_k/2}\}$. With RoPE base $10^6$ and angular frequencies $\omega_j := 10^{-6 \cdot (2j / d_k)}$ for $j \in \{0, \dots, 63\}$, the operator $\rho(n) \in O(d_k)$ ($n \in \Z$) acts on the $j$-th $2$-plane by rotation through angle $n \omega_j$:
 
 $$
-\rho(m)\, e_j = \cos(m\omega_j)\, e_j + \sin(m\omega_j)\, e_{j + d_k/2}, \qquad
-\rho(m)\, e_{j + d_k/2} = -\sin(m\omega_j)\, e_j + \cos(m\omega_j)\, e_{j + d_k/2}.
+\rho(n)\, \mathbf{e}_j = \cos(n\omega_j)\, \mathbf{e}_j + \sin(n\omega_j)\, \mathbf{e}_{j + d_k/2}, \qquad
+\rho(n)\, \mathbf{e}_{j + d_k/2} = -\sin(n\omega_j)\, \mathbf{e}_j + \cos(n\omega_j)\, \mathbf{e}_{j + d_k/2}.
 $$
 
-Because $\rho$ is a homomorphism into $O(d_k)$, we have $\rho(r)^\top = \rho(r)^{-1} = \rho(-r)$ and hence $\rho(r)^\top \rho(s) = \rho(s - r)$. Rotating $q_r^{(\ell, a)}$ by $\rho(r)$ and $k_s^{(\ell, g(a))}$ by $\rho(s)$ yields a bilinear attention score depending only on the relative displacement $s - r \le 0$:
+Because $\rho$ is a homomorphism into $O(d_k)$, $\rho(r)^\top = \rho(r)^{-1} = \rho(-r)$ and $\rho(r)^\top \rho(s) = \rho(s - r)$. Rotating $q_r^{(\ell, a)}$ by $\rho(r)$ and $k_s^{(\ell, g(a))}$ by $\rho(s)$ yields an attention score depending on position only through the relative offset $s - r \le 0$:
 
 $$
 S_{r, s}^{(\ell, a)} := \frac{1}{\sqrt{d_k}} \ip{\rho(r)\, q_r^{(\ell, a)}}{\rho(s)\, k_s^{(\ell, g(a))}} = \frac{1}{\sqrt{d_k}} \ip{q_r^{(\ell, a)}}{\rho(s - r)\, k_s^{(\ell, g(a))}} \in \R \qquad (1 \le s \le r).
 $$
 
-### 4.3 Causal Simplex Weights and Block-Matrix Elimination of `Concat`
+### 4.3 Causal Attention Weights and the Per-Head Decomposition
 
-For each query position $r \in \{1, \dots, t\}$, restricting source positions to $1 \le s \le r$ (called the **causal mask**, implemented in code by setting $S_{r, s}^{(\ell, a)} = -\infty$ for $s > r$) and applying $\mathrm{Softmax}$ produces a probability vector $\alpha_{r, \cdot}^{(\ell, a)} \in \Delta^{r - 1}$ over the visible prefix:
+For each query position $r \in \{1, \dots, t\}$, restricting source indices to $1 \le s \le r$ (the **causal mask**, implemented in code by setting $S_{r, s}^{(\ell, a)} = -\infty$ for $s > r$) and applying $\mathrm{Softmax}$ produces a weight vector $\alpha_{r, \cdot}^{(\ell, a)} \in \Delta^{r - 1}$ over the prefix:
 
 $$
 \alpha_{r, s}^{(\ell, a)} := \frac{\exp\!\big(S_{r, s}^{(\ell, a)}\big)}{\sum_{u=1}^{r} \exp\!\big(S_{r, u}^{(\ell, a)}\big)} \in (0, 1], \qquad \sum_{s=1}^{r} \alpha_{r, s}^{(\ell, a)} = 1.
 $$
 
-(Setting $\alpha_{r, s}^{(\ell, a)} := 0$ for $s > r$ arranges these weights into a lower-triangular row-stochastic matrix $\alpha^{(\ell, a)} \in \R^{t \times t}$; its size $t \times t$ scales dynamically with the input sequence length $t$ even though all weight matrices have fixed sizes independent of $t$.) Head $a$ then forms the convex combination of value vectors
+(Setting $\alpha_{r, s}^{(\ell, a)} := 0$ for $s > r$ forms a lower-triangular row-stochastic matrix $\alpha^{(\ell, a)} \in \R^{t \times t}$ whose dimensions grow with $t$ while all parameter matrices keep fixed dimensions.) Head $a$ then forms the convex combination
 
 $$
 o_r^{(\ell, a)} := \sum_{s=1}^{r} \alpha_{r, s}^{(\ell, a)} v_s^{(\ell, g(a))} \in \R^{d_k}.
 $$
 
-In software implementations, $(o_r^{(\ell, 0)}, \dots, o_r^{(\ell, H_q - 1)})$ are concatenated into a column vector in $\bigoplus_{a=0}^{H_q - 1} \R^{d_k} \cong \R^d$ and multiplied by the output projection matrix $W_O^{(\ell)} \in \R^{d \times d}$ (which has no bias in `Qwen2.5`). Partitioning $W_O^{(\ell)}$ into $H_q$ column blocks of width $d_k$,
+In code, $(o_r^{(\ell, 0)}, \dots, o_r^{(\ell, n_q - 1)})$ are concatenated in $\bigoplus_{a=0}^{n_q - 1} \R^{d_k} \cong \R^d$ and multiplied by $W_O^{(\ell)} \in \R^{d \times (n_q d_k)}$ (which is $1536 \times 1536$ with no bias in `Qwen2.5-1.5B-Instruct`). Partitioning $W_O^{(\ell)}$ into $n_q$ column blocks of width $d_k$,
 
 $$
-W_O^{(\ell)} = \begin{bmatrix} W_O^{(\ell, 0)} & W_O^{(\ell, 1)} & \cdots & W_O^{(\ell, H_q - 1)} \end{bmatrix}, \qquad W_O^{(\ell, a)} \in \R^{d \times d_k},
+W_O^{(\ell)} = \begin{bmatrix} W_O^{(\ell, 0)} & W_O^{(\ell, 1)} & \cdots & W_O^{(\ell, n_q - 1)} \end{bmatrix}, \qquad W_O^{(\ell, a)} \in \R^{d \times d_k},
 $$
 
-eliminates concatenation via block matrix multiplication and writes the $r$-th component of multi-head attention as a sum of $H_q$ independent head increments in $\R^d$:
+rewrites the concatenation and projection as a sum of $n_q$ per-head terms in $\R^d$:
 
-::: summary Summary (Independent Head Sum and QK/OV Bias Decomposition)
-Within any attention layer $\ell$, the $H_q$ query heads have zero cross-head algebraic coupling:
+::: summary Summary (Per-Head Additive Decomposition and QK/OV Bias Separation)
+At layer $\ell$ and position $r$, the attention increment decomposes into $n_q$ parallel head contributions that do not interact within layer $\ell$:
 $$
-\Delta_{\mathrm{Attn}, r}^{(\ell)}\!\big(h_1^{(\ell)}, \dots, h_r^{(\ell)}\big) = \sum_{a=0}^{H_q - 1} \Delta h_r^{(\ell, a)}, \qquad \Delta h_r^{(\ell, a)} := W_O^{(\ell, a)} o_r^{(\ell, a)} \in \R^d.
+\Delta_{\mathrm{Attn}, r}^{(\ell)}\!\big(h_1^{(\ell)}, \dots, h_r^{(\ell)}\big) = \sum_{a=0}^{n_q - 1} \Delta h_r^{(\ell, a)}, \qquad \Delta h_r^{(\ell, a)} := W_O^{(\ell, a)} o_r^{(\ell, a)} \in \R^d.
 $$
-Furthermore, expanding $v_s^{(\ell, g(a))} = W_V^{(\ell, g(a))} y_s^{(\ell)} + b_V^{(\ell, g(a))}$ and using $\sum_{s=1}^{r} \alpha_{r, s}^{(\ell, a)} = 1$ separates each head's write into an input-independent constant vector $c^{(\ell, a)} \in \R^d$ plus a convex combination of rank-$\le d_k$ linear transports:
+Expanding $v_s^{(\ell, g(a))} = W_V^{(\ell, g(a))} y_s^{(\ell)} + b_V^{(\ell, g(a))}$ and using $\sum_{s=1}^{r} \alpha_{r, s}^{(\ell, a)} = 1$ separates each head's output into an input-independent vector $c^{(\ell, a)} \in \R^d$ plus a convex combination of rank-$\le d_k$ linear transports:
 $$
 \Delta h_r^{(\ell, a)} = \underbrace{W_O^{(\ell, a)} b_V^{(\ell, g(a))}}_{c^{(\ell, a)} \in \R^d} + \sum_{s=1}^{r} \alpha_{r, s}^{(\ell, a)} \underbrace{\Big(W_O^{(\ell, a)} W_V^{(\ell, g(a))}\Big)}_{M_{\mathrm{OV}}^{(\ell, a)} \in \R^{d \times d}} y_s^{(\ell)}, \qquad \rank\!\big(M_{\mathrm{OV}}^{(\ell, a)}\big) \le d_k.
 $$
 :::
 
-Three structural consequences follow directly from this decomposition:
-1. *Separation of QK addressing and OV transport*: The matrices $\big(W_Q^{(\ell, a)}, W_K^{(\ell, g(a))}\big)$ and $\rho$ determine *where* head $a$ attends by setting the scalar weights $\alpha_{r, s}^{(\ell, a)} \in (0, 1]$, whereas the rank-$\le 128$ operator $M_{\mathrm{OV}}^{(\ell, a)} = W_O^{(\ell, a)} W_V^{(\ell, g(a))}$ determines *which subspace of $\R^d$* is extracted from source $y_s^{(\ell)}$ and written into target position $r$. Moreover, left-multiplying a single column block $W_O^{(\ell, a)} \leftarrow P W_O^{(\ell, a)}$ modifies head $a$'s output while leaving every sibling head $a' \neq a$ (even within the same GQA group $g(a') = g(a)$) bitwise unchanged.
-2. *Why $H_q$ separate heads are needed*: Splitting $\R^d$ into $H_q = 12$ subspaces of dimension $d_k = d / H_q = 128$ uses the same matrix parameter budget as a single $d$-dimensional head ($4d^2$ in standard MHA, and fewer in GQA), yet provides $H_q$ independent simplex distributions $\big(\alpha_{r, \cdot}^{(\ell, 0)}, \dots, \alpha_{r, \cdot}^{(\ell, H_q - 1)}\big) \in (\Delta^{r - 1})^{H_q}$. Because a single head possesses only one scalar weight distribution $\alpha_{r, \cdot}$ per position $r$, it cannot simultaneously copy clean features from two distinct historical positions $s_1 \neq s_2$ into orthogonal subspaces without forming a cross-talk mixture $\alpha_{r, s_1} M_{\mathrm{OV}} y_{s_1} + \alpha_{r, s_2} M_{\mathrm{OV}} y_{s_2}$.
-3. *Prefix invariance and incremental `KV` caching*: Because $\mathcal{H}^{(\ell)}$ is causal, $y_s^{(\ell)}$—and hence the rotated key $\rho(s) k_s^{(\ell, g(a))}$ and value $v_s^{(\ell, g(a))}$ at every position $1 \le s \le t$—remains bitwise unchanged when a newly generated token $x_{t+1}$ is appended. During generation, an inference engine stores these past key and value vectors in memory (the **KV cache**) and evaluates only the new position $r = t + 1$ against cached $1 \le s \le t + 1$ (additionally explaining why GQA shares $H_{kv} = 2$ key–value groups across $H_q = 12$ query heads, shrinking `KV` cache memory by a factor of $H_q / H_{kv} = 6$).
+This block decomposition clarifies three practical properties of multi-head causal attention:
+1. *Separation of QK addressing and OV transport*: The parameters $\big(W_Q^{(\ell, a)}, b_Q^{(\ell, a)}, W_K^{(\ell, g(a))}, b_K^{(\ell, g(a))}\big)$ and $\rho$ determine *where* head $a$ attends via $\alpha_{r, s}^{(\ell, a)} \in (0, 1]$, whereas $M_{\mathrm{OV}}^{(\ell, a)} = W_O^{(\ell, a)} W_V^{(\ell, g(a))}$ determines *which subspace of $\R^d$* is read from $y_s^{(\ell)}$ and written into position $r$. Left-multiplying one block $W_O^{(\ell, a)} \leftarrow P W_O^{(\ell, a)}$ alters head $a$'s contribution while leaving every sibling head $a' \neq a$ (even in the same GQA group $g(a') = g(a)$) unchanged.
+2. *Why multiple heads help*: Splitting width $d$ across $n_q = 12$ heads of dimension $d_k = 128$ uses the same parameter budget as one $d$-dimensional head ($4d^2$ in MHA, and less in GQA) while providing $n_q$ distinct simplex distributions $\big(\alpha_{r, \cdot}^{(\ell, 0)}, \dots, \alpha_{r, \cdot}^{(\ell, n_q - 1)}\big) \in (\Delta^{r - 1})^{n_q}$ and $n_q$ separate operators $M_{\mathrm{OV}}^{(\ell, a)}$. A single head applies one shared $M_{\mathrm{OV}}$ weighted by one distribution $\alpha_{r, \cdot}$ across all sources, so attending to two positions $s_1 \neq s_2$ forms $\alpha_{r, s_1} M_{\mathrm{OV}} y_{s_1} + \alpha_{r, s_2} M_{\mathrm{OV}} y_{s_2}$ rather than routing $y_{s_1}$ and $y_{s_2}$ into separately controlled subspaces. Multiple heads thus provide a useful inductive bias for parallel subspace routing, although in trained models many individual heads can be pruned with limited degradation (Michel et al., 2019).
+3. *Cross-length prefix consistency and `KV` caching*: By the prefix-consistency identity $(\pi_1, \dots, \pi_t) \circ \mathcal{F}_\theta^{(t+1)}(x \cdot x_{t+1}) = \mathcal{F}_\theta^{(t)}(x)$ of Section 2, appending a newly generated token $x_{t+1}$ leaves $y_s^{(\ell)}$, the rotated key $\rho(s) k_s^{(\ell, g(a))}$, and the value $v_s^{(\ell, g(a))}$ at every earlier position $1 \le s \le t$ unchanged in exact arithmetic. During generation, an inference engine stores those past keys and values in memory (the **KV cache**) and evaluates only the new query at $r = t + 1$ against the cached positions $1 \le s \le t$ together with the new key and value at $s = t + 1$ (with GQA shrinking cache memory by a factor of $n_q / n_{kv} = 6$). In finite-precision floating-point arithmetic, prefill matrix–matrix kernels and incremental decode kernels associate sums in different orders, so cached decoding and full-sequence recomputation typically differ slightly at rounding scale.
 
 ---
 
-## 5. Position-Wise Gated MLP (`SwiGLU`), the $1 + 2L$ Residual Writers, and Weight Space $\Theta$
+## 5. Position-Wise Gated MLP (SwiGLU), the $1 + 2L$ Residual Writers, and Weight Space $\Theta$
 
-### 5.1 Position-Wise Nonlinear Transformation (`SwiGLU MLP`)
+### 5.1 Position-Wise Gated MLP (SwiGLU)
 
-After the attention half-step produces $\tilde{h}_r^{(\ell)}(x) = h_r^{(\ell)}(x) + \sum_{a=0}^{H_q - 1} \Delta h_r^{(\ell, a)}(x) \in \R^d$, the MLP half-step $\Psi_{\ell, \mathrm{MLP}} = \big(\mathrm{Id}_{\R^d} + \Delta_{\mathrm{MLP}}^{(\ell)}\big)^{\times t} : (\R^d)^t \to (\R^d)^t$ applies an identical single-vector map $\Delta_{\mathrm{MLP}}^{(\ell)} : \R^d \to \R^d$ independently to each of the $t$ Cartesian components $r \in \{1, \dots, t\}$. Let $d_{\mathrm{ff}} \in \Z_{\ge 1}$ denote the intermediate hidden width (in `Qwen2.5-1.5B-Instruct`, $d_{\mathrm{ff}} = 8960$, accounting for roughly $75\%$ of the model's total parameters). Setting $u_r^{(\ell)} := N_{\gamma_{\ell, \mathrm{mlp}}}\!\big(\tilde{h}_r^{(\ell)}(x)\big) \in \R^d$, the `SwiGLU` MLP (Shazeer, 2020) consists of three bias-free stages:
+After attention produces $\tilde{h}_r^{(\ell)}(x) = h_r^{(\ell)}(x) + \sum_{a=0}^{n_q - 1} \Delta h_r^{(\ell, a)}(x) \in \R^d$, the MLP half-step $\Psi_{\ell, \mathrm{MLP}} = \big(\mathrm{Id}_{\R^d} + \Delta_{\mathrm{MLP}}^{(\ell)}\big)^{\times t} : (\R^d)^t \to (\R^d)^t$ applies the same single-vector map $\Delta_{\mathrm{MLP}}^{(\ell)} : \R^d \to \R^d$ to each position $r \in \{1, \dots, t\}$. Let $d_{\mathrm{ff}} \in \Z_{\ge 1}$ denote the intermediate width ($d_{\mathrm{ff}} = 8960$ in `Qwen2.5-1.5B-Instruct`, accounting for roughly $75\%$ of all parameters). Writing $u_r^{(\ell)} := N_{\gamma_{\ell, \mathrm{mlp}}}\!\big(\tilde{h}_r^{(\ell)}(x)\big) \in \R^d$, the bias-free `SwiGLU` MLP (Shazeer, 2020) computes three stages:
 
-**Stage 1 — Dual Linear Expansion ($\R^d \to \R^{d_{\mathrm{ff}}} \times \R^{d_{\mathrm{ff}}}$).** Two matrices $W_{\mathrm{gate}}^{(\ell)}, W_{\mathrm{up}}^{(\ell)} \in \R^{d_{\mathrm{ff}} \times d}$ map $u_r^{(\ell)}$ to $W_{\mathrm{gate}}^{(\ell)} u_r^{(\ell)}$ and $W_{\mathrm{up}}^{(\ell)} u_r^{(\ell)}$ in $\R^{d_{\mathrm{ff}}}$.
+**Stage 1: Dual Linear Expansion ($\R^d \to \R^{d_{\mathrm{ff}}} \times \R^{d_{\mathrm{ff}}}$).** Two matrices $W_{\mathrm{gate}}^{(\ell)}, W_{\mathrm{up}}^{(\ell)} \in \R^{d_{\mathrm{ff}} \times d}$ map $u_r^{(\ell)}$ to $W_{\mathrm{gate}}^{(\ell)} u_r^{(\ell)}$ and $W_{\mathrm{up}}^{(\ell)} u_r^{(\ell)}$.
 
-**Stage 2 — Coordinate-Wise Smooth Gating ($\R^{d_{\mathrm{ff}}} \times \R^{d_{\mathrm{ff}}} \to \R^{d_{\mathrm{ff}}}$).** Define the scalar `SiLU` function $\sigma : \R \to \R$ by $\sigma(z) := \frac{z}{1 + e^{-z}}$ (applied coordinate-wise on $\R^{d_{\mathrm{ff}}}$) and form the Hadamard product:
-
-$$
-m_r^{(\ell)} := \sigma\!\big(W_{\mathrm{gate}}^{(\ell)} u_r^{(\ell)}\big) \odot \big(W_{\mathrm{up}}^{(\ell)} u_r^{(\ell)}\big) \in \R^{d_{\mathrm{ff}}}.
-$$
-
-Letting $w_{\mathrm{gate}, i}^{(\ell)}, w_{\mathrm{up}, i}^{(\ell)} \in \R^d$ denote the $i$-th rows transposed of $W_{\mathrm{gate}}^{(\ell)}, W_{\mathrm{up}}^{(\ell)}$, the $i$-th coordinate ($1 \le i \le d_{\mathrm{ff}}$) is
+**Stage 2: Coordinate-Wise Gating ($\R^{d_{\mathrm{ff}}} \times \R^{d_{\mathrm{ff}}} \to \R^{d_{\mathrm{ff}}}$).** Define $\mathrm{SiLU} : \R \to \R$ by $\mathrm{SiLU}(z) := \frac{z}{1 + e^{-z}}$ (applied coordinate-wise on $\R^{d_{\mathrm{ff}}}$) and take the Hadamard product:
 
 $$
-m_{r, i}^{(\ell)} = \sigma\!\Big(\ip{w_{\mathrm{gate}, i}^{(\ell)}}{u_r^{(\ell)}}\Big) \, \ip{w_{\mathrm{up}, i}^{(\ell)}}{u_r^{(\ell)}},
+m_r^{(\ell)} := \mathrm{SiLU}\!\big(W_{\mathrm{gate}}^{(\ell)} u_r^{(\ell)}\big) \odot \big(W_{\mathrm{up}}^{(\ell)} u_r^{(\ell)}\big) \in \R^{d_{\mathrm{ff}}}.
 $$
 
-which produces second-order multiplicative coupling between the subspace components just deposited into $\tilde{h}_r^{(\ell)}$ by distinct attention heads. Furthermore, because coordinate-wise multiplication and $\sigma$ do not commute with orthogonal transformations $O(d_{\mathrm{ff}})$, the standard basis $\{e_1, \dots, e_{d_{\mathrm{ff}}}\}$ of $\R^{d_{\mathrm{ff}}}$ acquires a privileged basis-dependent role (each coordinate index $i$ is what ML literature calls an individual *neuron*, whereas the vectors before and after $\sigma$ in $\R^{d_{\mathrm{ff}}}$ are called *pre-activations* and *activations*).
+With $w_{\mathrm{gate}, i}^{(\ell)}, w_{\mathrm{up}, i}^{(\ell)} \in \R^d$ denoting the $i$-th rows transposed of $W_{\mathrm{gate}}^{(\ell)}$ and $W_{\mathrm{up}}^{(\ell)}$ ($1 \le i \le d_{\mathrm{ff}}$), each coordinate is
 
-**Stage 3 — Down-Projection into the Residual Stream ($\R^{d_{\mathrm{ff}}} \to \R^d$).** A linear map $W_{\mathrm{down}}^{(\ell)} \in \R^{d \times d_{\mathrm{ff}}}$ maps the result back to $\R^d$:
+$$
+m_{r, i}^{(\ell)} = \mathrm{SiLU}\!\Big(\ip{w_{\mathrm{gate}, i}^{(\ell)}}{u_r^{(\ell)}}\Big) \, \ip{w_{\mathrm{up}, i}^{(\ell)}}{u_r^{(\ell)}},
+$$
+
+introducing multiplicative coupling between linear projections of $u_r^{(\ell)}$. Because coordinate-wise multiplication and $\mathrm{SiLU}$ do not commute with orthogonal transformations $O(d_{\mathrm{ff}})$, the standard basis $\{\mathbf{e}_1, \dots, \mathbf{e}_{d_{\mathrm{ff}}}\}$ of $\R^{d_{\mathrm{ff}}}$ is privileged (in ML terminology, each coordinate $i$ is called a *neuron* and $m_r^{(\ell)}$ its hidden activation).
+
+**Stage 3: Down-Projection ($\R^{d_{\mathrm{ff}}} \to \R^d$).** Multiplying by $W_{\mathrm{down}}^{(\ell)} \in \R^{d \times d_{\mathrm{ff}}}$ returns the residual increment:
 
 $$
 \Delta_{\mathrm{MLP}}^{(\ell)}\!\big(\tilde{h}_r^{(\ell)}\big) := W_{\mathrm{down}}^{(\ell)} m_r^{(\ell)} \in \R^d, \qquad
 h_r^{(\ell + 1)}(x) = \tilde{h}_r^{(\ell)}(x) + W_{\mathrm{down}}^{(\ell)} m_r^{(\ell)}.
 $$
 
-### 5.2 Telescoping Residual Sum and Explicit Weight Space $\Theta \cong \R^P$
+### 5.2 Telescoping Residual Sum and Weight Space $\Theta \cong \R^P$
 
-Eliminating $\tilde{h}_r^{(\ell)}(x)$ in each layer gives $h_r^{(\ell + 1)}(x) - h_r^{(\ell)}(x) = \sum_{a=0}^{H_q - 1} \Delta h_r^{(\ell, a)}(x) + \Delta_{\mathrm{MLP}}^{(\ell)}\big(\tilde{h}_r^{(\ell)}(x)\big)$. Summing from layer $0$ to layer $\ell$ yields the exact partial-sum expansion of each component $h_r^{(\ell)}(x) = \big(\pi_r \circ \mathcal{H}^{(\ell)}\big)(x)$:
+Eliminating $\tilde{h}_r^{(j)}(x)$ within layer $j$ gives $h_r^{(j + 1)}(x) - h_r^{(j)}(x) = \sum_{a=0}^{n_q - 1} \Delta h_r^{(j, a)}(x) + \Delta_{\mathrm{MLP}}^{(j)}\big(\tilde{h}_r^{(j)}(x)\big)$. Summing from layer $0$ to layer $\ell - 1$ expands $h_r^{(\ell)}(x) = \big(\pi_r \circ \mathcal{H}^{(\ell)}\big)(x)$ as a partial sum in $\R^d$:
 
 ::: summary Summary (Telescoping Partial-Sum Expansion and the $1 + 2L$ Residual Writers)
-For every input $x = (x_1, \dots, x_t) \in \mathcal{V}^t$, layer $\ell \in \{0, \dots, L\}$, and sequence position $r \in \{1, \dots, t\}$, the $r$-th residual component $h_r^{(\ell)}(x) \in \R^d$ expands as the partial sum
+For every input $x = (x_1, \dots, x_t) \in \mathcal{V}^t$, layer index $\ell \in \{0, \dots, L\}$, and position $r \in \{1, \dots, t\}$,
 $$
-h_r^{(\ell)}(x) = e(x_r) + \sum_{j=0}^{\ell - 1} \sum_{a=0}^{H_q - 1} W_O^{(j, a)} o_r^{(j, a)}(x) + \sum_{j=0}^{\ell - 1} W_{\mathrm{down}}^{(j)} m_r^{(j)}(x) \in \R^d.
+h_r^{(\ell)}(x) = e(x_r) + \sum_{j=0}^{\ell - 1} \sum_{a=0}^{n_q - 1} W_O^{(j, a)} o_r^{(j, a)}(x) + \sum_{j=0}^{\ell - 1} W_{\mathrm{down}}^{(j)} m_r^{(j)}(x) \in \R^d.
 $$
-Across the entire $L$-layer Transformer, the vectors added into the shared ambient space $\R^d$ originate exclusively from $1 + 2L$ matrices ($1 + 2 \times 28 = 57$ matrices in `Qwen2.5-1.5B-Instruct`): the row-embedding matrix $E \in \R^{|\mathcal{V}| \times d}$, the $L$ attention output matrices $W_O^{(j)} \in \R^{d \times d}$, and the $L$ MLP down-projection matrices $W_{\mathrm{down}}^{(j)} \in \R^{d \times d_{\mathrm{ff}}}$.
+Across the $L$-layer Transformer, every vector added into $\R^d$ comes from one of $1 + 2L$ matrices ($1 + 2 \times 28 = 57$ matrices in `Qwen2.5-1.5B-Instruct`): the embedding matrix $W_E \in \R^{|\mathcal{V}| \times d}$, the $L$ attention output matrices $W_O^{(j)} \in \R^{d \times d}$, and the $L$ MLP down-projections $W_{\mathrm{down}}^{(j)} \in \R^{d \times d_{\mathrm{ff}}}$.
 :::
 
-Note the distinction between additive accounting and causal independence: this telescoping sum is an exact vector equality with zero Taylor approximation, yet causally each term $m_r^{(j)}(x)$ and $o_r^{(j, a)}(x)$ depends nonlinearly on earlier layers across all prefix positions $1, \dots, r$ via $h_1^{(j)}(x), \dots, h_r^{(j)}(x)$. At the same time, by distributivity of linear projections over vector addition, left-multiplying every $W_O^{(j)}, W_{\mathrm{down}}^{(j)}$ (and right-multiplying row table $E$, after untying $W_U$ from $E$) by an orthogonal projector $P_{\mathcal{U}} : \R^d \to \mathcal{U}$ guarantees $H^{(\ell)}(x) \in \mathcal{U}^t$ across all layers and all positions without runtime hooks.
+Although this telescoping expansion is an algebraic vector identity for every input $x$, the summands are not causally independent: each $o_r^{(j, a)}(x)$ and $m_r^{(j)}(x)$ is a nonlinear function of earlier layers across all prefix positions $1, \dots, r$. Even so, because linear maps distribute over vector sums, left-multiplying every $W_O^{(j)}$ and $W_{\mathrm{down}}^{(j)}$ (and right-multiplying $W_E$, after untying $W_U$ from $W_E$) by a projection matrix $P_{\mathcal{U}} : \R^d \to \mathcal{U}$ confines $H^{(\ell)}(x) \in \mathcal{U}^t$ at every layer and position without runtime hooks.
 
-Collecting all matrices and vectors defined in Sections 3–5 now rigorously defines the **weight space** $\Theta \cong \R^P$ promised in Section 1 as the direct product of the parameter spaces below:
+Collecting all parameter tensors from Sections 3–5 defines the **weight space** $\Theta \cong \R^P$ as the direct product summarized below:
 
-| Module | Parameter Tensors (per layer $\ell \in \{0, \dots, 27\}$, or global) | Exact Shape in `Qwen2.5-1.5B-Instruct` | Real Entries |
+| Module | Parameter Tensors ($\ell \in \{0, \dots, 27\}$, or global) | Shape / Count in `Qwen2.5-1.5B-Instruct` | Real Entries |
 | :--- | :--- | :---: | ---: |
-| Token Embedding & Tied Readout | $E = W_U$ (`tie_word_embeddings = True`) | $151{,}936 \times 1536$ | $233{,}373{,}696$ |
+| Token Embedding & Tied Readout | $W_E = W_U$ (`tie_word_embeddings = True`) | $151{,}936 \times 1536$ | $233{,}373{,}696$ |
 | Pre-Attention `RMSNorm` ($\times 28$) | $\gamma_{\ell, \mathrm{attn}}$ | $1536$ | $28 \times 1{,}536 = 43{,}008$ |
-| Query Projections ($\times 28$, $H_q = 12$) | $\{W_Q^{(\ell, a)}, b_Q^{(\ell, a)}\}_{a=0}^{11}$ | $12 \times (128 \times 1536 + 128)$ | $28 \times 2{,}360{,}832 = 66{,}103{,}296$ |
-| Key & Value Projections ($\times 28$, $H_{kv} = 2$) | $\{W_K^{(\ell, c)}, b_K^{(\ell, c)}, W_V^{(\ell, c)}, b_V^{(\ell, c)}\}_{c=0}^{1}$ | $2 \times 2 \times (128 \times 1536 + 128)$ | $28 \times 786{,}944 = 22{,}034{,}432$ |
+| Query Projections ($\times 28$, $n_q = 12$) | $\{W_Q^{(\ell, a)}, b_Q^{(\ell, a)}\}_{a=0}^{11}$ | $12 \times (128 \times 1536 + 128)$ | $28 \times 2{,}360{,}832 = 66{,}103{,}296$ |
+| Key & Value Projections ($\times 28$, $n_{kv} = 2$) | $\{W_K^{(\ell, c)}, b_K^{(\ell, c)}, W_V^{(\ell, c)}, b_V^{(\ell, c)}\}_{c=0}^{1}$ | $2 \times 2 \times (128 \times 1536 + 128)$ | $28 \times 786{,}944 = 22{,}034{,}432$ |
 | Attention Output $W_O$ ($\times 28$, no bias) | $W_O^{(\ell)} = [W_O^{(\ell, 0)} \cdots W_O^{(\ell, 11)}]$ | $1536 \times 1536$ | $28 \times 2{,}359{,}296 = 66{,}060{,}288$ |
-| Post-Attention `RMSNorm` ($\times 28$) | $\gamma_{\ell, \mathrm{mlp}}$ | $1536$ | $28 \times 1{,}536 = 43{,}008$ |
+| Post-Attention `RMSNorm` ($\times 28$; HF name, pre-MLP norm) | $\gamma_{\ell, \mathrm{mlp}}$ | $1536$ | $28 \times 1{,}536 = 43{,}008$ |
 | `SwiGLU` MLP ($\times 28$, no bias) | $W_{\mathrm{gate}}^{(\ell)}, W_{\mathrm{up}}^{(\ell)} \in \R^{8960 \times 1536}$, $W_{\mathrm{down}}^{(\ell)} \in \R^{1536 \times 8960}$ | $3 \times (8960 \times 1536)$ | $28 \times 41{,}287{,}680 = 1{,}156{,}055{,}040$ |
 | Final `RMSNorm` | $\gamma_{\mathrm{final}}$ | $1536$ | $1{,}536$ |
-| **Total Ambient Weight Space $\Theta \cong \R^P$** | **All $P$ real weights $\theta \in \R^P$** | — | **$P = 1{,}543{,}714{,}304$** |
+| **Weight Space $\Theta \cong \R^P$** | $\theta \in \Theta$ | **Total Parameters $P$** | **$1{,}543{,}714{,}304$** |
 
 ---
 
-## 6. Dialogue Terminal-Position Boundary Condition and Cross-Entropy Gradients
+## 6. The Chat Template and Cross-Entropy Gradients at the Last Prompt Position
 
-To bridge this forward architecture directly to safety alignment and fine-tuning dynamics, we record two foundational facts governing instruction-tuned models: where first-token decisions occur in dialogue prompts, and how cross-entropy gradients backpropagate through the residual stream.
+To connect the forward map $f_\theta$ to alignment and fine-tuning analyses, we record how dialogue turns are formatted at the last prompt token and how the cross-entropy loss differentiates with respect to residual states and writing matrices.
 
-### 6.1 `ChatML` Serialization and the Constant Terminal Token $x_t$
+### 6.1 ChatML Serialization and the Fixed Final Token
 
-At the level of $f_\theta : \mathcal{V}^{\le T_{\max}} \to \Delta^{|\mathcal{V}| - 1}$, there is no separate hardware input channel for "user" versus "assistant." Instruction-tuned models serialize multi-role dialogue injectively into a single token stream using reserved boundary tokens `<|im_start|>` and `<|im_end|>` (0-indexed token IDs `151644` and `151645` in `Qwen2.5`). Whenever a user prompt is formatted for assistant response generation (`apply_chat_template(..., add_generation_prompt=True)`), the resulting sequence $x = (x_1, \dots, x_t) \in \mathcal{V}^t$ ends with the fixed 5-token suffix:
-
-$$
-(x_{t-4},\; x_{t-3},\; x_{t-2},\; x_{t-1},\; x_t) \equiv (\texttt{<|im\_end|>},\; \texttt{\textbackslash n},\; \texttt{<|im\_start|>},\; \texttt{assistant},\; \texttt{\textbackslash n}).
-$$
-
-This establishes an exact boundary condition at the terminal position $r = t$ (whose readout distribution $p_t = \psi_{\mathrm{out}}\!\big(h_t^{(L)}(x)\big)$ governs the assistant's first generated token $x_{t+1}$, such as `"Sure"` versus `"I'm"`):
-- Because $x_t = \texttt{\textbackslash n}$ for every prompt $x$, the Layer-0 $t$-th component $h_t^{(0)}(x) = e(x_t) = e(\texttt{\textbackslash n}) \in \R^d$ is bitwise identical across all harmful and harmless inputs and cancels identically when taking differences between prompt distributions.
-- Precisely because $h_t^{(L)}(x)$ is *not* determined by $h_t^{(0)}(x)$ alone (Section 3.1), while every MLP acts as a Cartesian power map without coupling positions $s < t$ to $t$, all user-prompt information reaching $h_t^{(\ell)}(x)$ must first be transported from earlier components $h_s^{(j)}(x)$ ($1 \le s < t$, $j < \ell$) into the $t$-th component by causal attention heads.
-
-### 6.2 Cross-Entropy Loss and Rank-1 Weight Gradients
-
-During training or fine-tuning, suppose the terminal position $t$ is supervised toward a target distribution $y = (y_1, \dots, y_{|\mathcal{V}|})^\top \in \Delta^{|\mathcal{V}| - 1}$ (most commonly a simplex vertex $y = e_{k^*}$ placing mass $1$ on a single target token $k^* \in \mathcal{V}$). From the final normalized residual vector $\tilde{h}_t := N_{\gamma_{\mathrm{final}}}\!\big(h_t^{(L)}(x)\big) \in \R^d$ to the scalar **cross-entropy loss** $\mathcal{L}$, the forward readout is a three-step composition of smooth maps:
+At the level of $f_\theta : \mathcal{V}^{\le T_{\max}} \to \Delta^{|\mathcal{V}| - 1}$, there is no separate input channel for "user" versus "assistant." Instruction-tuned `Qwen2.5` models serialize multi-role dialogue into one token sequence using special boundary tokens `<|im_start|>` and `<|im_end|>` (token IDs `151644` and `151645`). (This serialization is not injective in general: if a tokenizer parses literal `<|im_start|>` or `<|im_end|>` substrings inside user input as special tokens, distinct multi-turn dialogues can map to the same token string, creating a delimiter-injection surface.) Whenever a prompt is formatted for assistant generation (`apply_chat_template(..., add_generation_prompt=True)`), the token string $x = (x_1, \dots, x_t) \in \mathcal{V}^t$ ends with the fixed 5-token suffix
 
 $$
-\tilde{h}_t \in \R^d \;\xrightarrow{\;z = W_U \tilde{h}_t\;}\; z \in \R^{|\mathcal{V}|} \;\xrightarrow{\;p = \mathrm{Softmax}(z)\;}\; p \in \Delta^{|\mathcal{V}| - 1} \;\xrightarrow{\;\mathcal{L}(y, p) := -\sum_{k=1}^{|\mathcal{V}|} y_k \ln p_k\;}\; \mathcal{L} \in \R_{\ge 0}.
+(x_{t-4},\; x_{t-3},\; x_{t-2},\; x_{t-1},\; x_t) = (\texttt{<|im\_end|>},\; \texttt{\textbackslash n},\; \texttt{<|im\_start|>},\; \texttt{assistant},\; \texttt{\textbackslash n}).
 $$
 
-(Writing $S := \{k \in \mathcal{V} : y_k > 0\}$ and applying $\ln u \le u - 1$ for $u = p_k / y_k > 0$, one has $\mathcal{L}(y, y) - \mathcal{L}(y, p) = \sum_{k \in S} y_k \ln(p_k / y_k) \le \sum_{k \in S} p_k - 1 = -\sum_{k \notin S} p_k \le 0$, so $\mathcal{L}(y, p)$ achieves its unique global minimum at $p = y$; when $y = e_{k^*}$, the loss simplifies to $\mathcal{L}(e_{k^*}, p) = -\ln p_{k^*}$.)
+At the final prompt position $r = t$, whose readout $p_t = \psi_{\mathrm{out}}\!\big(h_t^{(L)}(x)\big)$ determines the assistant's first reply token $x_{t+1}$ (such as `"Sure"` versus `"I'm"`), two consequences follow. First, because $x_t = \texttt{\textbackslash n}$ for every formatted prompt, the Layer-0 vector $h_t^{(0)}(x) = e(x_t) = e(\texttt{\textbackslash n}) \in \R^d$ is bitwise identical across prompts and cancels when taking differences between prompt distributions. Second, because $h_t^{(0)}(x)$ carries no prompt content while the attention maps $\Phi_{j, \mathrm{Attn}}$ ($j < \ell$) are the only layers that couple positions $s < t$ to position $t$, all user-prompt content present in $h_t^{(\ell)}(x)$ enters position $t$ via causal attention reading earlier positions $1 \le s < t$ (in particular, $h_t^{(L)}(x)$ cannot be determined by $h_t^{(0)}(x)$ alone).
 
-Although gradient descent updates weight matrices in $\Theta \cong \R^P$ rather than residual vectors directly, the multivariable chain rule forces every upstream weight-matrix gradient to factor through the gradient of $\mathcal{L}$ with respect to the residual vector:
+### 6.2 Cross-Entropy Loss and Outer-Product Weight Gradients
+
+Suppose position $t$ is supervised toward a target distribution $p^\star = (p^\star_k)_{k \in \mathcal{V}}^\top \in \Delta^{|\mathcal{V}| - 1}$, most often a one-hot vertex $p^\star = \mathbf{e}_{k^\star}$ placing mass $1$ on token $k^\star \in \mathcal{V}$. From the final normalized vector $\bar{h}_t := N_{\gamma_{\mathrm{final}}}\!\big(h_t^{(L)}(x)\big) \in \R^d$ to the scalar **cross-entropy loss** $\mathcal{L}$, the readout is the three-step smooth composition
+
+$$
+\bar{h}_t \in \R^d \;\xrightarrow{\;z = W_U \bar{h}_t\;}\; z \in \R^{|\mathcal{V}|} \;\xrightarrow{\;p = \mathrm{Softmax}(z)\;}\; p \in \Delta^{|\mathcal{V}| - 1} \;\xrightarrow{\;\mathcal{L}(p^\star, p) := -\sum_{k \in \mathcal{V}} p^\star_k \ln p_k\;}\; \mathcal{L} \in \R_{\ge 0}.
+$$
+
+Let $S := \{k \in \mathcal{V} : p^\star_k > 0\}$. Because $p = \mathrm{Softmax}(z)$ has strictly positive coordinates $p_k \in (0, 1)$, applying $\ln u \le u - 1$ (with equality if and only if $u = 1$) to $u = p_k / p^\star_k > 0$ gives Gibbs' inequality:
+
+$$
+\mathcal{L}(p^\star, p^\star) - \mathcal{L}(p^\star, p) = \sum_{k \in S} p^\star_k \ln\!\frac{p_k}{p^\star_k} \le \sum_{k \in S} p_k - 1 = -\sum_{k \notin S} p_k \le 0.
+$$
+
+Over the closed simplex $\Delta^{|\mathcal{V}| - 1}$, equality holds if and only if $p_k / p^\star_k = 1$ for every $k \in S$ and $\sum_{k \notin S} p_k = 0$, so $p = p^\star$ is the unique global minimizer on $\Delta^{|\mathcal{V}| - 1}$. However, the image of $\mathrm{Softmax} : \R^{|\mathcal{V}|} \to \Delta^{|\mathcal{V}| - 1}$ is the *open* simplex $\{p \in \Delta^{|\mathcal{V}| - 1} : p_k > 0 \;\forall k\}$. Whenever $S \subsetneq \mathcal{V}$—in particular for a one-hot target $p^\star = \mathbf{e}_{k^\star}$, where $\mathcal{L}(\mathbf{e}_{k^\star}, p) = -\ln p_{k^\star} > 0$—no finite logit vector $z \in \R^{|\mathcal{V}|}$ attains the infimum $\mathcal{L} = 0$; $\mathcal{L}(\mathbf{e}_{k^\star}, \mathrm{Softmax}(z)) \to 0$ only as $z_{k^\star} - z_j \to +\infty$ for all $j \neq k^\star$, so unregularized minimization continues driving logit margins upward.
+
+By the multivariable chain rule, differentiating $\mathcal{L}$ with respect to any upstream residual writing matrix factors through the gradient with respect to the residual vectors:
 
 ::: summary Summary (Cross-Entropy Residual Gradient and Weight Outer-Product Formula)
-**(i) Logit and Terminal Residual Gradient.** Substituting $p_k = e^{z_k} / \sum_{j=1}^{|\mathcal{V}|} e^{z_j}$ and $\sum_{k=1}^{|\mathcal{V}|} y_k = 1$ gives $\mathcal{L}(z) = -\sum_{k=1}^{|\mathcal{V}|} y_k z_k + \ln \sum_{j=1}^{|\mathcal{V}|} e^{z_j}$, so $\frac{\partial \mathcal{L}}{\partial z_i} = p_i - y_i$ ($\nabla_z \mathcal{L} = p - y \in \R^{|\mathcal{V}|}$). Pulling back through $z = W_U \tilde{h}_t$ gives
+**(i) Logit and Post-Norm Residual Gradient.** Substituting $p_k = e^{z_k} / \sum_{j \in \mathcal{V}} e^{z_j}$ and $\sum_{k \in \mathcal{V}} p^\star_k = 1$ yields $\mathcal{L}(z) = -\sum_{k \in \mathcal{V}} p^\star_k z_k + \ln \sum_{j \in \mathcal{V}} e^{z_j}$, so $\frac{\partial \mathcal{L}}{\partial z_k} = p_k - p^\star_k$ ($\nabla_z \mathcal{L} = p - p^\star \in \R^{|\mathcal{V}|}$). Pulling back through $z = W_U \bar{h}_t$ gives
 
 $$
-\nabla_{\tilde{h}_t} \mathcal{L} = W_U^\top (p - y) = \sum_{k=1}^{|\mathcal{V}|} p_k w_{U, k} - \sum_{k=1}^{|\mathcal{V}|} y_k w_{U, k} \in \R^d,
+\nabla_{\bar{h}_t} \mathcal{L} = W_U^\top (p - p^\star) = \sum_{k \in \mathcal{V}} p_k w_{U, k} - \sum_{k \in \mathcal{V}} p^\star_k w_{U, k} \in \R^d,
 $$
 
-which for a single target token $y = e_{k^*}$ reduces to $\nabla_{\tilde{h}_t} \mathcal{L} = -w_{U, k^*} + \sum_{k=1}^{|\mathcal{V}|} p_k w_{U, k}$.
+which for a one-hot target $p^\star = \mathbf{e}_{k^\star}$ simplifies to $\nabla_{\bar{h}_t} \mathcal{L} = -w_{U, k^\star} + \sum_{k \in \mathcal{V}} p_k w_{U, k}$.
 
-**(ii) Rank-1 Outer-Product Structure of Residual Writers.** Let $W_{\mathrm{out}} \in \R^{d \times m}$ be any upstream matrix writing additively into the $r$-th residual component via $h_r^{\mathrm{next}} = h_r^{\mathrm{prev}} + W_{\mathrm{out}} m_r$ (such as an attention head block $W_O^{(\ell, a)}$ with $m = d_k$, or an MLP projection $W_{\mathrm{down}}^{(\ell)}$ with $m = d_{\mathrm{ff}}$). For a loss $\mathcal{L}$ evaluated at terminal position $t$, denoting the backpropagated gradient with respect to $h_r^{\mathrm{next}}$ by $g_r := \nabla_{h_r^{\mathrm{next}}} \mathcal{L} \in \R^d$, a single additive write at position $r$ contributes the rank-1 outer product $g_r m_r^\top$ (and summing across all $t$ positions where $W_{\mathrm{out}}$ is applied yields $\nabla_{W_{\mathrm{out}}} \mathcal{L} = \sum_{r=1}^{t} g_r m_r^\top$); in particular, at the final layer or whenever backpropagated sensitivity concentrates at the decision position $r = t$,
+**(ii) Outer-Product Gradient of Residual Writers.** Let $W_{\mathrm{out}} \in \R^{d \times d_{\mathrm{in}}}$ be any parameter matrix writing additively into position $r$ via $h_r^{\mathrm{next}} = h_r^{\mathrm{prev}} + W_{\mathrm{out}} m_r$ ($d_{\mathrm{in}} = d_k$ for $W_O^{(\ell, a)}$, or $d_{\mathrm{in}} = d_{\mathrm{ff}}$ for $W_{\mathrm{down}}^{(\ell)}$), and set $\delta_r := \nabla_{h_r^{\mathrm{next}}} \mathcal{L} \in \R^d$. Summing across all $t$ sequence positions yields $\nabla_{W_{\mathrm{out}}} \mathcal{L} = \sum_{r=1}^{t} \delta_r m_r^\top \in \R^{d \times d_{\mathrm{in}}}$. If $\mathcal{L}$ supervises only position $t$, then for any writer in the final layer $\ell = L - 1$, writes at positions $r < t$ cannot reach $h_t^{(L)}$, so $\delta_r = 0$ for all $r < t$ and
 
 $$
-\nabla_{W_{\mathrm{out}}} \mathcal{L} \approx g_t \, m_t^\top \in \R^{d \times m}, \qquad \rank\!\big(g_t \, m_t^\top\big) \le 1.
+\nabla_{W_{\mathrm{out}}} \mathcal{L} = \delta_t \, m_t^\top \in \R^{d \times d_{\mathrm{in}}}, \qquad \rank\!\big(\delta_t \, m_t^\top\big) \le 1.
 $$
+
+For writers in earlier layers $\ell < L - 1$, later attention layers read positions $r < t$, so $\nabla_{W_{\mathrm{out}}} \mathcal{L} = \sum_{r=1}^{t} \delta_r m_r^\top$ with $\delta_r \neq 0$ in general.
 :::
 
-This outer-product formula explains why the terminal residual gradient $g_t \in \R^d$ governs the column-space geometry of fine-tuned weights: under a gradient step shifting $W_{\mathrm{out}}$ by $(-\eta g_t) m_t^\top$, every column of $W_{\mathrm{out}}$ shifts along $-g_t$. Whenever heterogeneous prompt categories share the same supervised target token $k^* = r$ (e.g., `"I'm"`) and the same initial high-probability token $s$ (e.g., `"Sure"`), their terminal error directions $-g_t \approx w_{U, r} - w_{U, s}$ collapse onto a single 1D axis in $\R^d$.
+For a single example supervised only at position $t$ and updated by plain SGD, the step on a last-layer residual writer is $-\eta\, \delta_t m_t^\top$, so every column of $W_{\mathrm{out}}$ shifts along $-\delta_t$. Three caveats limit how far this rank-1 column shift extends. (1) *Normalization and layer Jacobians.* Summary (i) gives the gradient with respect to $\bar{h}_t$ *after* the final `RMSNorm`; pulling back to $h_t^{(L)}$ multiplies by $J_N(h_t^{(L)})^\top$, where in the $\varepsilon \to 0$ limit (writing $\hat{h} := h / \norm{h}_2$),
+
+$$
+J_N(h) = \frac{\sqrt{d}}{\norm{h}_2} \operatorname{diag}(\gamma)\big(I_d - \hat{h}\hat{h}^\top\big),
+$$
+
+whose radial scale $\sqrt{d} / \norm{h}_2$ and tangent projection $I_d - \hat{h}\hat{h}^\top$ depend on the prompt, and pulling back to earlier layers accumulates further prompt-dependent layer Jacobians. (2) *Optimizer preconditioning.* `AdamW` preconditions elementwise: from zero moments its first step is approximately $-\eta\, \operatorname{sign}(\delta_t)\operatorname{sign}(m_t)^\top$ (together with decoupled weight decay $-\eta \lambda W_{\mathrm{out}}$), still rank-1 in the gradient term but directed along $-\operatorname{sign}(\delta_t)$ rather than $-\delta_t$, and later steps with running moments are not rank-1 in general. (3) *Batches and multi-token targets.* Summing over a minibatch of $B$ examples or across multiple supervised reply positions adds distinct outer products and raises the update rank.
+
+What holds unconditionally at the readout is the post-norm error formula: if two prompt families share a supervised target token $k^\star \in \mathcal{V}$ (for instance `"I'm"`) and both place nearly all initial probability mass on the same token $k_0 \in \mathcal{V}$ (for instance `"Sure"`), then $p - p^\star \approx \mathbf{e}_{k_0} - \mathbf{e}_{k^\star}$ and $\nabla_{\bar{h}_t} \mathcal{L} \approx w_{U, k_0} - w_{U, k^\star}$ for both. Whether that shared readout gradient direction survives Jacobian pullback, `AdamW` preconditioning, and multi-example batching to produce a low-rank direction inside intermediate weights and residual states is an empirical question that must be measured on trained models rather than deduced from the forward architecture alone.
+
+---
+
+## References
+
+- Ainslie, J., Lee-Thorp, J., de Jong, M., Zemlyanskiy, Y., Lebrón, F., & Sanghai, S. (2023). GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints. *Proceedings of EMNLP 2023*.
+- Baevski, A., & Auli, M. (2019). Adaptive Input Representations for Neural Language Modeling. *Proceedings of ICLR 2019*.
+- Belrose, N., Furman, Z., Smith, L., Halawi, D., Ostrovsky, I., McKinney, L., Biderman, S., & Steinhardt, J. (2023). Eliciting Latent Predictions from Transformers with the Tuned Lens. *arXiv preprint arXiv:2303.08112*. <!-- VERIFY V6: Confirm author order and arXiv/publication status for Belrose et al. (2023). -->
+- Chen, R. T. Q., Rubanova, Y., Bettencourt, J., & Duvenaud, D. (2018). Neural Ordinary Differential Equations. *Advances in Neural Information Processing Systems (NeurIPS 2018)*.
+- E, W. (2017). A Proposal on Machine Learning via Dynamical Systems. *Communications in Mathematics and Statistics*, 5(1), 1–11.
+- Elhage, N., Nanda, N., Olsson, C., Henighan, T., Joseph, N., Mann, B., Askell, A., Bai, Y., Chen, A., Conerly, T., DasSarma, N., Drain, D., Ganguli, D., Hatfield-Dodds, Z., Hernandez, D., Jones, A., Kernion, J., Lovitt, L., Ndousse, K., Amodei, D., Brown, T., Clark, J., Kaplan, J., McCandlish, S., & Olah, C. (2021). A Mathematical Framework for Transformer Circuits. *Transformer Circuits Thread*.
+- Haviv, A., Ram, O., Press, O., Izsak, P., & Levy, O. (2022). Transformer Language Models without Positional Encodings Still Learn Positional Information. *Findings of the Association for Computational Linguistics: EMNLP 2022*. <!-- VERIFY V6: Confirm page numbers / exact venue string for Haviv et al. (2022). -->
+- He, K., Zhang, X., Ren, S., & Sun, J. (2016a). Deep Residual Learning for Image Recognition. *Proceedings of CVPR 2016*.
+- He, K., Zhang, X., Ren, S., & Sun, J. (2016b). Identity Mappings in Deep Residual Networks. *Proceedings of ECCV 2016*.
+- Liu, P. J., Saleh, M., Pot, E., Goodrich, B., Sepassi, R., Kaiser, Ł., & Shazeer, N. (2018). Generating Wikipedia by Summarizing Long Sequences. *Proceedings of ICLR 2018*.
+- Michel, P., Levy, O., & Neubig, G. (2019). Are Sixteen Heads Really Better than One? *Advances in Neural Information Processing Systems (NeurIPS 2019)*. <!-- VERIFY V6: Confirm exact author list and NeurIPS 2019 volume details for Michel et al. (2019). -->
+- `nostalgebraist` (2020). interpreting GPT: the logit lens. *LessWrong / AI Alignment Forum*.
+- Radford, A., Narasimhan, K., Salimans, T., & Sutskever, I. (2018). Improving Language Understanding by Generative Pre-Training. *OpenAI Technical Report*.
+- Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., & Sutskever, I. (2019). Language Models are Unsupervised Multitask Learners. *OpenAI Technical Report*.
+- Shazeer, N. (2020). GLU Variants Improve Transformer. *arXiv preprint arXiv:2002.05202*.
+- Su, J., Ahmed, M., Lu, Y., Pan, S., Bo, W., & Liu, Y. (2024). RoFormer: Enhanced Transformer with Rotary Position Embedding. *Neurocomputing*, 568, 127063 (preprint *arXiv:2104.09864*, 2021).
+- Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, Ł., & Polosukhin, I. (2017). Attention Is All You Need. *Advances in Neural Information Processing Systems (NeurIPS 2017)*.
+- Veit, A., Wilber, M. J., & Belongie, S. (2016). Residual Networks Behave Like Ensembles of Relatively Shallow Networks. *Advances in Neural Information Processing Systems (NeurIPS 2016)*.
+- Wang, Q., Li, B., Xiao, T., Zhu, J., Li, C., Wong, D. F., & Chao, L. S. (2019). Learning Deep Transformer Models for Machine Translation. *Proceedings of ACL 2019*. <!-- VERIFY V6: Confirm full author list and pages for Wang et al. (ACL 2019). -->
+- Xiong, R., Yang, Y., He, D., Zheng, K., Zheng, S., Xing, C., Zhang, H., Lan, Y., Wang, L., & Liu, T.-Y. (2020). On Layer Normalization in the Transformer Architecture. *Proceedings of ICML 2020*. <!-- VERIFY V6: Confirm full author list and PMLR volume/pages for Xiong et al. (ICML 2020). -->

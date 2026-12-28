@@ -14,60 +14,60 @@
 
 <rect class="bg" x="0" y="0" width="840" height="325" rx="8" />
 <text class="title" x="24" y="26">Decoder-Only Transformer Factorization &amp; Single-Layer Residual Update (Qwen2.5-1.5B, d = 1536, L = 28)</text>
-<rect x="24" y="44" width="122" height="54" rx="6" fill="#f8fafc" stroke="#64748b" stroke-width="1.4" />
-<text class="subtitle" x="85.0" y="66" text-anchor="middle">Tokens x ∈ 𝒱ᵗ</text>
-<text class="mono" x="85.0" y="84" text-anchor="middle">(x₁, …, xₜ)</text>
+<rect x="24" y="44" width="120" height="54" rx="6" fill="#f8fafc" stroke="#64748b" stroke-width="1.4" />
+<text class="subtitle" x="84.0" y="66" text-anchor="middle">Tokens x ∈ 𝒱<tspan baseline-shift="super" font-size="74%">t</tspan></text>
+<text class="mono" x="84.0" y="85" text-anchor="middle">(x<tspan baseline-shift="sub" font-size="74%">1</tspan>, …, x<tspan baseline-shift="sub" font-size="74%">t</tspan>)</text>
 <rect x="194" y="44" width="132" height="54" rx="6" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4" />
-<text class="subtitle" x="260.0" y="66" text-anchor="middle">H⁽⁰⁾(x) ∈ (ℝᵈ)ᵗ</text>
-<text class="mono" x="260.0" y="84" text-anchor="middle">h_r⁽⁰⁾ = e(x_r)</text>
-<rect x="376" y="44" width="146" height="54" rx="6" fill="#fafaf8" stroke="#374151" stroke-width="1.4" />
-<text class="subtitle" x="449.0" y="66" text-anchor="middle">28 Causal Layers</text>
-<text class="mono" x="449.0" y="84" text-anchor="middle">F₂₇ ∘ ⋯ ∘ F₀</text>
-<rect x="572" y="44" width="118" height="54" rx="6" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4" />
-<text class="subtitle" x="631.0" y="66" text-anchor="middle">H⁽²⁸⁾(x) ∈ (ℝᵈ)ᵗ</text>
-<text class="mono" x="631.0" y="84" text-anchor="middle">final state</text>
-<rect x="732" y="44" width="88" height="54" rx="6" fill="#ecfdf5" stroke="#059669" stroke-width="1.4" />
-<text class="subtitle" x="776.0" y="66" text-anchor="middle">(p₁,…,pₜ)</text>
-<text class="mono" x="776.0" y="84" text-anchor="middle">∈ (Δ|𝒱|⁻¹)ᵗ</text>
-<line x1="146" y1="71" x2="189" y2="71" stroke="#374151" stroke-width="1.5" />
+<text class="subtitle" x="260.0" y="66" text-anchor="middle">H<tspan baseline-shift="super" font-size="74%">(0)</tspan>(x) ∈ (ℝ<tspan baseline-shift="super" font-size="74%">d</tspan>)<tspan baseline-shift="super" font-size="74%">t</tspan></text>
+<text class="mono" x="260.0" y="85" text-anchor="middle">h<tspan baseline-shift="sub" font-size="74%">r</tspan><tspan baseline-shift="super" font-size="74%">(0)</tspan> = e(x<tspan baseline-shift="sub" font-size="74%">r</tspan>)</text>
+<rect x="376" y="44" width="144" height="54" rx="6" fill="#fafaf8" stroke="#374151" stroke-width="1.4" />
+<text class="subtitle" x="448.0" y="66" text-anchor="middle">28 Causal Layers</text>
+<text class="mono" x="448.0" y="85" text-anchor="middle">F<tspan baseline-shift="sub" font-size="74%">27</tspan> ∘ ⋯ ∘ F<tspan baseline-shift="sub" font-size="74%">0</tspan></text>
+<rect x="570" y="44" width="118" height="54" rx="6" fill="#eff6ff" stroke="#2563eb" stroke-width="1.4" />
+<text class="subtitle" x="629.0" y="66" text-anchor="middle">H<tspan baseline-shift="super" font-size="74%">(28)</tspan>(x) ∈ (ℝ<tspan baseline-shift="super" font-size="74%">d</tspan>)<tspan baseline-shift="super" font-size="74%">t</tspan></text>
+<text class="mono" x="629.0" y="85" text-anchor="middle">pre-norm state</text>
+<rect x="730" y="44" width="90" height="54" rx="6" fill="#ecfdf5" stroke="#059669" stroke-width="1.4" />
+<text class="subtitle" x="775.0" y="66" text-anchor="middle">(p<tspan baseline-shift="sub" font-size="74%">1</tspan>, …, p<tspan baseline-shift="sub" font-size="74%">t</tspan>)</text>
+<text class="mono" x="775.0" y="85" text-anchor="middle">∈ (Δ<tspan baseline-shift="super" font-size="74%">|𝒱|−1</tspan>)<tspan baseline-shift="super" font-size="74%">t</tspan></text>
+<line x1="144" y1="71" x2="189" y2="71" stroke="#374151" stroke-width="1.5" />
 <polygon points="194,71 188,67.5 188,74.5" fill="#374151" />
-<text class="mono" x="170.0" y="64" text-anchor="middle" font-size="9.5">E = eˣᵗ</text>
-<text class="note" x="170.0" y="86" text-anchor="middle" fill="#2563eb">(1 writer)</text>
+<text class="mono" x="169.0" y="63" text-anchor="middle" font-size="9.5">ℰ = e<tspan baseline-shift="super" font-size="74%">×t</tspan></text>
+<text class="note" x="169.0" y="86" text-anchor="middle" fill="#2563eb" font-size="9.2">(1 writer: W<tspan baseline-shift="sub" font-size="74%">E</tspan>)</text>
 <line x1="326" y1="71" x2="371" y2="71" stroke="#374151" stroke-width="1.5" />
 <polygon points="376,71 370,67.5 370,74.5" fill="#374151" />
-<text class="mono" x="351.0" y="64" text-anchor="middle" font-size="9.5">shared ℝᵈ</text>
-<line x1="522" y1="71" x2="567" y2="71" stroke="#374151" stroke-width="1.5" />
-<polygon points="572,71 566,67.5 566,74.5" fill="#374151" />
-<text class="mono" x="547.0" y="64" text-anchor="middle" font-size="9.5">Id + Δ</text>
-<line x1="690" y1="71" x2="727" y2="71" stroke="#374151" stroke-width="1.5" />
-<polygon points="732,71 726,67.5 726,74.5" fill="#374151" />
-<text class="mono" x="711.0" y="64" text-anchor="middle" font-size="9.5">ψ_outˣᵗ</text>
+<text class="mono" x="351.0" y="63" text-anchor="middle" font-size="9.5">shared ℝ<tspan baseline-shift="super" font-size="74%">d</tspan></text>
+<line x1="520" y1="71" x2="565" y2="71" stroke="#374151" stroke-width="1.5" />
+<polygon points="570,71 564,67.5 564,74.5" fill="#374151" />
+<text class="mono" x="545.0" y="63" text-anchor="middle" font-size="9.5">Id + Δ</text>
+<line x1="688" y1="71" x2="725" y2="71" stroke="#374151" stroke-width="1.5" />
+<polygon points="730,71 724,67.5 724,74.5" fill="#374151" />
+<text class="mono" x="709.0" y="63" text-anchor="middle" font-size="9.5">ψ<tspan baseline-shift="sub" font-size="74%">out</tspan><tspan baseline-shift="super" font-size="74%">×t</tspan></text>
 <rect class="panel" x="24" y="116" width="796" height="192" rx="6" />
-<text class="subtitle" x="38" y="136">Inside Layer F_ℓ = Ψ_ℓ,MLP ∘ Φ_ℓ,Attn at Position r (1 ≤ r ≤ t): Unattenuated Identity Backbone Id_ℝᵈ + Two Additive Branches</text>
+<text class="subtitle" x="38" y="136">Inside Layer F<tspan baseline-shift="sub" font-size="74%">ℓ</tspan> = Ψ<tspan baseline-shift="sub" font-size="74%">ℓ,MLP</tspan> ∘ Φ<tspan baseline-shift="sub" font-size="74%">ℓ,Attn</tspan> at Position r (1 ≤ r ≤ t): Identity Skip Path Id<tspan baseline-shift="sub" font-size="74%">ℝ</tspan><tspan baseline-shift="super" font-size="74%">d</tspan> + Two Additive Branches</text>
 <line x1="68" y1="162" x2="762" y2="162" stroke="#111827" stroke-width="2.2" />
 <polygon points="770,162 761,158 761,166" fill="#111827" />
-<text class="mono" x="48" y="166" font-weight="700">h_r⁽ℓ⁾</text>
-<text class="mono" x="424" y="154" text-anchor="middle" font-weight="700">h̃_r⁽ℓ⁾ (resid_mid)</text>
-<text class="mono" x="776" y="166" font-weight="700">h_r⁽ℓ⁺¹⁾</text>
+<text class="mono" x="44" y="166" font-weight="700">h<tspan baseline-shift="sub" font-size="74%">r</tspan><tspan baseline-shift="super" font-size="74%">(ℓ)</tspan></text>
+<text class="mono" x="424" y="154" text-anchor="middle" font-weight="700">h̃<tspan baseline-shift="sub" font-size="74%">r</tspan><tspan baseline-shift="super" font-size="74%">(ℓ)</tspan> (resid_mid)</text>
+<text class="mono" x="774" y="166" font-weight="700">h<tspan baseline-shift="sub" font-size="74%">r</tspan><tspan baseline-shift="super" font-size="74%">(ℓ+1)</tspan></text>
 <circle cx="346" cy="162" r="10" fill="#fff" stroke="#2563eb" stroke-width="2" />
 <text class="mono" x="346" y="166" text-anchor="middle" font-weight="700" fill="#2563eb">+</text>
 <circle cx="698" cy="162" r="10" fill="#fff" stroke="#059669" stroke-width="2" />
 <text class="mono" x="698" y="166" text-anchor="middle" font-weight="700" fill="#059669">+</text>
 <line x1="112" y1="162" x2="112" y2="228" stroke="#2563eb" stroke-width="1.5" />
-<rect x="96" y="196" width="218" height="74" rx="5" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
-<text class="subtitle" x="205" y="214" text-anchor="middle" fill="#1d4ed8">Φ_ℓ,Attn (Sole Non-Product Map)</text>
-<text class="note" x="205" y="231" text-anchor="middle">Reads prefix (h₁⁽ℓ⁾, …, h_r⁽ℓ⁾), s ≤ r via RoPE ρ(s−r)</text>
-<text class="mono" x="205" y="247" text-anchor="middle">Σ_{a=0}¹¹ [c⁽ℓ,a⁾ + Σ_{s≤r} α_{r,s} M_OV⁽ℓ,a⁾ y_s]</text>
-<text class="note" x="205" y="263" text-anchor="middle" fill="#1d4ed8" font-weight="600">Writes via W_O⁽ℓ⁾ ∈ ℝ¹⁵³⁶ˣ¹⁵³⁶ (28 writers)</text>
-<line x1="314" y1="233" x2="346" y2="233" stroke="#2563eb" stroke-width="1.5" />
+<rect x="92" y="196" width="228" height="74" rx="5" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
+<text class="subtitle" x="206" y="214" text-anchor="middle" fill="#1d4ed8">Φ<tspan baseline-shift="sub" font-size="74%">ℓ,Attn</tspan> (Causal Non-Product Map)</text>
+<text class="note" x="206" y="231" text-anchor="middle">Reads prefix (h<tspan baseline-shift="sub" font-size="74%">1</tspan><tspan baseline-shift="super" font-size="74%">(ℓ)</tspan>, …, h<tspan baseline-shift="sub" font-size="74%">r</tspan><tspan baseline-shift="super" font-size="74%">(ℓ)</tspan>), s ≤ r via RoPE ρ(s−r)</text>
+<text class="mono" x="206" y="247" text-anchor="middle" font-size="9.8">∑<tspan baseline-shift="sub" font-size="74%">a=0</tspan><tspan baseline-shift="super" font-size="74%">n<tspan font-size='80%'>q</tspan>−1</tspan> [c<tspan baseline-shift="super" font-size="74%">(ℓ,a)</tspan> + ∑<tspan baseline-shift="sub" font-size="74%">s≤r</tspan> α<tspan baseline-shift="sub" font-size="74%">r,s</tspan><tspan baseline-shift="super" font-size="74%">(ℓ,a)</tspan> M<tspan baseline-shift="sub" font-size="74%">OV</tspan><tspan baseline-shift="super" font-size="74%">(ℓ,a)</tspan> y<tspan baseline-shift="sub" font-size="74%">s</tspan><tspan baseline-shift="super" font-size="74%">(ℓ)</tspan>]</text>
+<text class="note" x="206" y="263" text-anchor="middle" fill="#1d4ed8" font-weight="600">Writes via W<tspan baseline-shift="sub" font-size="74%">O</tspan><tspan baseline-shift="super" font-size="74%">(ℓ)</tspan> ∈ ℝ<tspan baseline-shift="super" font-size="74%">1536×1536</tspan> (28 writers)</text>
+<line x1="320" y1="233" x2="346" y2="233" stroke="#2563eb" stroke-width="1.5" />
 <line x1="346" y1="233" x2="346" y2="172" stroke="#2563eb" stroke-width="1.5" />
 <line x1="464" y1="162" x2="464" y2="228" stroke="#059669" stroke-width="1.5" />
-<rect x="448" y="196" width="218" height="74" rx="5" fill="#ecfdf5" stroke="#059669" stroke-width="1.3" />
-<text class="subtitle" x="557" y="214" text-anchor="middle" fill="#047857">Ψ_ℓ,MLP (Cartesian Power gˣᵗ)</text>
-<text class="note" x="557" y="231" text-anchor="middle">Acts on position r alone (0 cross-position coupling)</text>
-<text class="mono" x="557" y="247" text-anchor="middle">m_r = σ(W_gate u_r) ⊙ (W_up u_r) ∈ ℝ⁸⁹⁶⁰</text>
-<text class="note" x="557" y="263" text-anchor="middle" fill="#047857" font-weight="600">Writes via W_down⁽ℓ⁾ ∈ ℝ¹⁵³⁶ˣ⁸⁹⁶⁰ (28 writers)</text>
-<line x1="666" y1="233" x2="698" y2="233" stroke="#059669" stroke-width="1.5" />
+<rect x="444" y="196" width="228" height="74" rx="5" fill="#ecfdf5" stroke="#059669" stroke-width="1.3" />
+<text class="subtitle" x="558" y="214" text-anchor="middle" fill="#047857">Ψ<tspan baseline-shift="sub" font-size="74%">ℓ,MLP</tspan> (Cartesian Power φ<tspan baseline-shift="super" font-size="74%">×t</tspan>)</text>
+<text class="note" x="558" y="231" text-anchor="middle">Acts on position r alone (no cross-position mixing)</text>
+<text class="mono" x="558" y="247" text-anchor="middle" font-size="9.8">m<tspan baseline-shift="sub" font-size="74%">r</tspan><tspan baseline-shift="super" font-size="74%">(ℓ)</tspan> = SiLU(W<tspan baseline-shift="sub" font-size="74%">gate</tspan> u<tspan baseline-shift="sub" font-size="74%">r</tspan>) ⊙ (W<tspan baseline-shift="sub" font-size="74%">up</tspan> u<tspan baseline-shift="sub" font-size="74%">r</tspan>) ∈ ℝ<tspan baseline-shift="super" font-size="74%">8960</tspan></text>
+<text class="note" x="558" y="263" text-anchor="middle" fill="#047857" font-weight="600">Writes via W<tspan baseline-shift="sub" font-size="74%">down</tspan><tspan baseline-shift="super" font-size="74%">(ℓ)</tspan> ∈ ℝ<tspan baseline-shift="super" font-size="74%">1536×8960</tspan> (28 writers)</text>
+<line x1="672" y1="233" x2="698" y2="233" stroke="#059669" stroke-width="1.5" />
 <line x1="698" y1="233" x2="698" y2="172" stroke="#059669" stroke-width="1.5" />
-<text class="note" x="422" y="295" text-anchor="middle" font-weight="600">All vectors added into ℝ¹⁵³⁶ come from 1 (E) + 28 (W_O⁽ℓ⁾) + 28 (W_down⁽ℓ⁾) = 57 Residual Writing Matrices (P = 1,543,714,304 total real entries)</text>
+<text class="note" x="422" y="295" text-anchor="middle" font-weight="600">All vectors added into ℝ<tspan baseline-shift="super" font-size="74%">1536</tspan> come from 1 (W<tspan baseline-shift="sub" font-size="74%">E</tspan>) + 28 (W<tspan baseline-shift="sub" font-size="74%">O</tspan><tspan baseline-shift="super" font-size="74%">(ℓ)</tspan>) + 28 (W<tspan baseline-shift="sub" font-size="74%">down</tspan><tspan baseline-shift="super" font-size="74%">(ℓ)</tspan>) = 57 Residual Writing Matrices (P = 1,543,714,304 real parameters)</text>
 </svg>

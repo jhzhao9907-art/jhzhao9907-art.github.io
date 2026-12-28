@@ -368,6 +368,12 @@ def make_fig4_induction_circuit() -> None:
 
 def make_fig0_decoder_only_architecture() -> None:
     """Fig 0: Clean vector schematic of the Decoder-Only Transformer composite chain and 57 residual writers."""
+    def sub(t: str) -> str:
+        return f'<tspan baseline-shift="sub" font-size="74%">{t}</tspan>'
+
+    def sup(t: str) -> str:
+        return f'<tspan baseline-shift="super" font-size="74%">{t}</tspan>'
+
     w, h = 840, 325
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">', SVG_STYLE]
     out.append(f'<rect class="bg" x="0" y="0" width="{w}" height="{h}" rx="8" />')
@@ -376,70 +382,83 @@ def make_fig0_decoder_only_architecture() -> None:
 
     # Top global chain
     boxes = [
-        (24, 44, 122, 54, "#f8fafc", "#64748b", "Tokens x ∈ 𝒱ᵗ", "(x₁, …, xₜ)"),
-        (194, 44, 132, 54, "#eff6ff", "#2563eb", "H⁽⁰⁾(x) ∈ (ℝᵈ)ᵗ", "h_r⁽⁰⁾ = e(x_r)"),
-        (376, 44, 146, 54, "#fafaf8", "#374151", "28 Causal Layers", "F₂₇ ∘ ⋯ ∘ F₀"),
-        (572, 44, 118, 54, "#eff6ff", "#2563eb", "H⁽²⁸⁾(x) ∈ (ℝᵈ)ᵗ", "final state"),
-        (732, 44, 88, 54, "#ecfdf5", "#059669", "(p₁,…,pₜ)", "∈ (Δ|𝒱|⁻¹)ᵗ"),
+        (24, 44, 120, 54, "#f8fafc", "#64748b", f"Tokens x ∈ 𝒱{sup('t')}", f"(x{sub('1')}, …, x{sub('t')})"),
+        (194, 44, 132, 54, "#eff6ff", "#2563eb", f"H{sup('(0)')}(x) ∈ (ℝ{sup('d')}){sup('t')}", f"h{sub('r')}{sup('(0)')} = e(x{sub('r')})"),
+        (376, 44, 144, 54, "#fafaf8", "#374151", "28 Causal Layers", f"F{sub('27')} ∘ ⋯ ∘ F{sub('0')}"),
+        (570, 44, 118, 54, "#eff6ff", "#2563eb", f"H{sup('(28)')}(x) ∈ (ℝ{sup('d')}){sup('t')}", "pre-norm state"),
+        (730, 44, 90, 54, "#ecfdf5", "#059669", f"(p{sub('1')}, …, p{sub('t')})", f"∈ (Δ{sup('|𝒱|−1')}){sup('t')}"),
     ]
     for bx, by, bw, bh, fill, stroke, l1, l2 in boxes:
         out.append(f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="6" fill="{fill}" stroke="{stroke}" stroke-width="1.4" />')
         out.append(f'<text class="subtitle" x="{bx + bw/2:.1f}" y="{by + 22}" text-anchor="middle">{l1}</text>')
-        out.append(f'<text class="mono" x="{bx + bw/2:.1f}" y="{by + 40}" text-anchor="middle">{l2}</text>')
+        out.append(f'<text class="mono" x="{bx + bw/2:.1f}" y="{by + 41}" text-anchor="middle">{l2}</text>')
 
     arrows = [
-        (146, 194, "E = eˣᵗ", "(1 writer)"),
-        (326, 376, "shared ℝᵈ", ""),
-        (522, 572, "Id + Δ", ""),
-        (690, 732, "ψ_outˣᵗ", ""),
+        (144, 194, f"ℰ = e{sup('×t')}", f"(1 writer: W{sub('E')})"),
+        (326, 376, f"shared ℝ{sup('d')}", ""),
+        (520, 570, "Id + Δ", ""),
+        (688, 730, f"ψ{sub('out')}{sup('×t')}", ""),
     ]
     for x1, x2, top_lbl, bot_lbl in arrows:
         xm = 0.5 * (x1 + x2)
         out.append(f'<line x1="{x1}" y1="71" x2="{x2-5}" y2="71" stroke="#374151" stroke-width="1.5" />')
         out.append(f'<polygon points="{x2},71 {x2-6},67.5 {x2-6},74.5" fill="#374151" />')
         if top_lbl:
-            out.append(f'<text class="mono" x="{xm:.1f}" y="64" text-anchor="middle" font-size="9.5">{top_lbl}</text>')
+            out.append(f'<text class="mono" x="{xm:.1f}" y="63" text-anchor="middle" font-size="9.5">{top_lbl}</text>')
         if bot_lbl:
-            out.append(f'<text class="note" x="{xm:.1f}" y="86" text-anchor="middle" fill="#2563eb">{bot_lbl}</text>')
+            out.append(f'<text class="note" x="{xm:.1f}" y="86" text-anchor="middle" fill="#2563eb" font-size="9.2">{bot_lbl}</text>')
 
     # Bottom zoomed-in single layer F_l = Psi_{l, MLP} o Phi_{l, Attn}
     out.append('<rect class="panel" x="24" y="116" width="796" height="192" rx="6" />')
-    out.append('<text class="subtitle" x="38" y="136">Inside Layer F_ℓ = Ψ_ℓ,MLP ∘ Φ_ℓ,Attn at Position r (1 ≤ r ≤ t): Unattenuated Identity Backbone Id_ℝᵈ + Two Additive Branches</text>')
+    out.append(
+        f'<text class="subtitle" x="38" y="136">Inside Layer F{sub("ℓ")} = Ψ{sub("ℓ,MLP")} ∘ Φ{sub("ℓ,Attn")} '
+        f'at Position r (1 ≤ r ≤ t): Identity Skip Path Id{sub("ℝ")}{sup("d")} + Two Additive Branches</text>'
+    )
 
-    # Residual stream horizontal backbone at y = 162
+    # Residual stream horizontal skip path at y = 162
     yb = 162
     out.append(f'<line x1="68" y1="{yb}" x2="762" y2="{yb}" stroke="#111827" stroke-width="2.2" />')
     out.append(f'<polygon points="770,{yb} 761,{yb-4} 761,{yb+4}" fill="#111827" />')
-    out.append(f'<text class="mono" x="48" y="{yb+4}" font-weight="700">h_r⁽ℓ⁾</text>')
-    out.append(f'<text class="mono" x="424" y="{yb-8}" text-anchor="middle" font-weight="700">h̃_r⁽ℓ⁾ (resid_mid)</text>')
-    out.append(f'<text class="mono" x="776" y="{yb+4}" font-weight="700">h_r⁽ℓ⁺¹⁾</text>')
+    out.append(f'<text class="mono" x="44" y="{yb+4}" font-weight="700">h{sub("r")}{sup("(ℓ)")}</text>')
+    out.append(f'<text class="mono" x="424" y="{yb-8}" text-anchor="middle" font-weight="700">h̃{sub("r")}{sup("(ℓ)")} (resid_mid)</text>')
+    out.append(f'<text class="mono" x="774" y="{yb+4}" font-weight="700">h{sub("r")}{sup("(ℓ+1)")}</text>')
 
-    # Two "+" addition nodes on the residual backbone
+    # Two "+" addition nodes on the residual skip path
     for cx_plus, col_p in [(346, "#2563eb"), (698, "#059669")]:
         out.append(f'<circle cx="{cx_plus}" cy="{yb}" r="10" fill="#fff" stroke="{col_p}" stroke-width="2" />')
         out.append(f'<text class="mono" x="{cx_plus}" y="{yb+4}" text-anchor="middle" font-weight="700" fill="{col_p}">+</text>')
 
-    # Branch 1: Causal GQA Attention (non-product map!)
+    # Branch 1: Causal GQA Attention (non-product map)
     out.append(f'<line x1="112" y1="{yb}" x2="112" y2="228" stroke="#2563eb" stroke-width="1.5" />')
-    out.append('<rect x="96" y="196" width="218" height="74" rx="5" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />')
-    out.append('<text class="subtitle" x="205" y="214" text-anchor="middle" fill="#1d4ed8">Φ_ℓ,Attn (Sole Non-Product Map)</text>')
-    out.append('<text class="note" x="205" y="231" text-anchor="middle">Reads prefix (h₁⁽ℓ⁾, …, h_r⁽ℓ⁾), s ≤ r via RoPE ρ(s−r)</text>')
-    out.append('<text class="mono" x="205" y="247" text-anchor="middle">Σ_{a=0}¹¹ [c⁽ℓ,a⁾ + Σ_{s≤r} α_{r,s} M_OV⁽ℓ,a⁾ y_s]</text>')
-    out.append('<text class="note" x="205" y="263" text-anchor="middle" fill="#1d4ed8" font-weight="600">Writes via W_O⁽ℓ⁾ ∈ ℝ¹⁵³⁶ˣ¹⁵³⁶ (28 writers)</text>')
-    out.append(f'<line x1="314" y1="233" x2="346" y2="233" stroke="#2563eb" stroke-width="1.5" />')
+    out.append('<rect x="92" y="196" width="228" height="74" rx="5" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />')
+    out.append(f'<text class="subtitle" x="206" y="214" text-anchor="middle" fill="#1d4ed8">Φ{sub("ℓ,Attn")} (Causal Non-Product Map)</text>')
+    out.append(f'<text class="note" x="206" y="231" text-anchor="middle">Reads prefix (h{sub("1")}{sup("(ℓ)")}, …, h{sub("r")}{sup("(ℓ)")}), s ≤ r via RoPE ρ(s−r)</text>')
+    out.append(
+        f'<text class="mono" x="206" y="247" text-anchor="middle" font-size="9.8">'
+        f'∑{sub("a=0")}{sup("n<tspan font-size=\'80%\'>q</tspan>−1")} [c{sup("(ℓ,a)")} + ∑{sub("s≤r")} α{sub("r,s")}{sup("(ℓ,a)")} M{sub("OV")}{sup("(ℓ,a)")} y{sub("s")}{sup("(ℓ)")}]</text>'
+    )
+    out.append(f'<text class="note" x="206" y="263" text-anchor="middle" fill="#1d4ed8" font-weight="600">Writes via W{sub("O")}{sup("(ℓ)")} ∈ ℝ{sup("1536×1536")} (28 writers)</text>')
+    out.append('<line x1="320" y1="233" x2="346" y2="233" stroke="#2563eb" stroke-width="1.5" />')
     out.append(f'<line x1="346" y1="233" x2="346" y2="{yb+10}" stroke="#2563eb" stroke-width="1.5" />')
 
-    # Branch 2: Position-wise SwiGLU MLP (Cartesian power map!)
+    # Branch 2: Position-wise SwiGLU MLP (Cartesian power map)
     out.append(f'<line x1="464" y1="{yb}" x2="464" y2="228" stroke="#059669" stroke-width="1.5" />')
-    out.append('<rect x="448" y="196" width="218" height="74" rx="5" fill="#ecfdf5" stroke="#059669" stroke-width="1.3" />')
-    out.append('<text class="subtitle" x="557" y="214" text-anchor="middle" fill="#047857">Ψ_ℓ,MLP (Cartesian Power gˣᵗ)</text>')
-    out.append('<text class="note" x="557" y="231" text-anchor="middle">Acts on position r alone (0 cross-position coupling)</text>')
-    out.append('<text class="mono" x="557" y="247" text-anchor="middle">m_r = σ(W_gate u_r) ⊙ (W_up u_r) ∈ ℝ⁸⁹⁶⁰</text>')
-    out.append('<text class="note" x="557" y="263" text-anchor="middle" fill="#047857" font-weight="600">Writes via W_down⁽ℓ⁾ ∈ ℝ¹⁵³⁶ˣ⁸⁹⁶⁰ (28 writers)</text>')
-    out.append(f'<line x1="666" y1="233" x2="698" y2="233" stroke="#059669" stroke-width="1.5" />')
+    out.append('<rect x="444" y="196" width="228" height="74" rx="5" fill="#ecfdf5" stroke="#059669" stroke-width="1.3" />')
+    out.append(f'<text class="subtitle" x="558" y="214" text-anchor="middle" fill="#047857">Ψ{sub("ℓ,MLP")} (Cartesian Power φ{sup("×t")})</text>')
+    out.append('<text class="note" x="558" y="231" text-anchor="middle">Acts on position r alone (no cross-position mixing)</text>')
+    out.append(
+        f'<text class="mono" x="558" y="247" text-anchor="middle" font-size="9.8">'
+        f'm{sub("r")}{sup("(ℓ)")} = SiLU(W{sub("gate")} u{sub("r")}) ⊙ (W{sub("up")} u{sub("r")}) ∈ ℝ{sup("8960")}</text>'
+    )
+    out.append(f'<text class="note" x="558" y="263" text-anchor="middle" fill="#047857" font-weight="600">Writes via W{sub("down")}{sup("(ℓ)")} ∈ ℝ{sup("1536×8960")} (28 writers)</text>')
+    out.append('<line x1="672" y1="233" x2="698" y2="233" stroke="#059669" stroke-width="1.5" />')
     out.append(f'<line x1="698" y1="233" x2="698" y2="{yb+10}" stroke="#059669" stroke-width="1.5" />')
 
-    out.append('<text class="note" x="422" y="295" text-anchor="middle" font-weight="600">All vectors added into ℝ¹⁵³⁶ come from 1 (E) + 28 (W_O⁽ℓ⁾) + 28 (W_down⁽ℓ⁾) = 57 Residual Writing Matrices (P = 1,543,714,304 total real entries)</text>')
+    out.append(
+        f'<text class="note" x="422" y="295" text-anchor="middle" font-weight="600">'
+        f'All vectors added into ℝ{sup("1536")} come from 1 (W{sub("E")}) + 28 (W{sub("O")}{sup("(ℓ)")}) + 28 (W{sub("down")}{sup("(ℓ)")}) '
+        f'= 57 Residual Writing Matrices (P = 1,543,714,304 real parameters)</text>'
+    )
     out.append("</svg>")
     (FIG_DIR / "fig0_decoder_only_architecture.svg").write_text("\n".join(out), encoding="utf-8")
 

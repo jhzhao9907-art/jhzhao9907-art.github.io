@@ -210,13 +210,17 @@ class MathSafeMarkdownConverter:
         return body_html, toc_html
 
     def _inline(self, s: str) -> str:
-        # Images ![alt](src)
+        # Images ![alt](src) or ![alt](src "caption")
         s = re.sub(
-            r"!\[([^\]]*)\]\(([^)]+)\)",
+            r'!\[([^\]]*)\]\(([^\s")]+)(?:\s+"([^"]*)")?\)',
             lambda m: (
                 f'<figure class="md-figure"><img src="{html.escape(m.group(2))}" '
                 f'alt="{html.escape(m.group(1))}" loading="lazy" />'
-                + (f"<figcaption>{m.group(1)}</figcaption>" if m.group(1) else "")
+                + (
+                    f"<figcaption>{m.group(3) if m.group(3) is not None else m.group(1)}</figcaption>"
+                    if (m.group(3) if m.group(3) is not None else m.group(1))
+                    else ""
+                )
                 + "</figure>"
             ),
             s,
@@ -262,6 +266,12 @@ class MathSafeMarkdownConverter:
                         i += 1
                     out.append("\n".join(block_lines))
                     continue
+
+            # Standalone Markdown image/figure line ![alt](src "caption")
+            if stripped.startswith("![") and stripped.endswith(")"):
+                out.append(self._inline(stripped))
+                i += 1
+                continue
 
             # Horizontal rule
             if re.match(r"^---+\s*$", stripped):
