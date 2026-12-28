@@ -5,7 +5,7 @@ order: 0
 summary: "Sequence-level causal maps, the residual stream, grouped-query attention with RoPE, the SwiGLU MLP, and cross-entropy gradients on Qwen2.5-1.5B-Instruct."
 ---
 
-The goal of this note is to learn the mathematical foundations of LLM architecture. Taking `Qwen2.5-1.5B-Instruct` as a concrete example, I write out the internal structure of every layer in plain linear algebra and multivariable calculus to deepen my own understanding.
+I wrote this note to learn the mathematical foundations of LLM architecture and to understand how an LLM actually runs on a computer. Taking `Qwen2.5-1.5B-Instruct` as a concrete example, I write out the internal structure of every layer, how dialogue text is tokenized and decoded on hardware, and how training gradients update the weights.
 
 ## Overview of the Model
 
@@ -369,19 +369,23 @@ Collecting all parameter tensors from Sections 3–5 defines the **weight space*
 
 ---
 
-## 6. Chat Formatting and Cross-Entropy Gradients at the Final Prompt Token
+## 6. How a Dialogue Runs on the Model: Chat Formatting and Generation
 
-### 6.1 ChatML Serialization and the Fixed Final Token
-
-At the level of $f_\theta : \mathcal{V}^{\le T_{\max}} \to \Delta^{|\mathcal{V}| - 1}$, there is no separate input channel for "user" versus "assistant." Instruction-tuned `Qwen2.5` models serialize multi-role dialogue into one token sequence using special boundary tokens `<|im_start|>` and `<|im_end|>` (token IDs `151644` and `151645`). Whenever a prompt is formatted for assistant generation (`apply_chat_template(..., add_generation_prompt=True)`), the token string $x = (x_1, \dots, x_t) \in \mathcal{V}^t$ ends with the fixed 5-token suffix
+At the level of $f_\theta : \mathcal{V}^{\le T_{\max}} \to \Delta^{|\mathcal{V}| - 1}$, the network has no separate input channel for "system," "user," or "assistant"; it accepts only a flat tuple of token IDs in $\mathcal{V}^t$. On the CPU, `Qwen2.5-1.5B-Instruct` flattens a conversation into one string using the boundary tokens `<|im_start|>` (ID `151644`) and `<|im_end|>` (ID `151645`), and tokenizes that string into a 1D integer array. Sending the single user message `"Hi"` (`apply_chat_template(..., add_generation_prompt=True)`), for example, prepends the default system prompt and produces a $30$-token array whose last $9$ entries encode the user turn and an open assistant header, `(151644, 872, 198, 13048, 151645, 198, 151644, 77091, 198)`. More generally, any prompt formatted for assistant generation ends with the fixed 5-token suffix
 
 $$
-(x_{t-4},\; x_{t-3},\; x_{t-2},\; x_{t-1},\; x_t) = (\texttt{<|im\_end|>},\; \texttt{\textbackslash n},\; \texttt{<|im\_start|>},\; \texttt{assistant},\; \texttt{\textbackslash n}).
+(x_{t-4},\; x_{t-3},\; x_{t-2},\; x_{t-1},\; x_t) = (\texttt{<|im\_end|>},\; \texttt{\textbackslash n},\; \texttt{<|im\_start|>},\; \texttt{assistant},\; \texttt{\textbackslash n}),
 $$
 
-The readout $p_t = \psi_{\mathrm{out}}\!\big(h_t^{(L)}(x)\big)$ at the final prompt position $r = t$ gives the distribution of the assistant's first reply token $x_{t+1}$ (such as `"Sure"` versus `"I'm"`). Because $x_t = \texttt{\textbackslash n}$ for every formatted prompt, the Layer-0 vector $h_t^{(0)}(x) = e(\texttt{\textbackslash n}) \in \R^d$ is bitwise identical across prompts and cancels when taking differences between prompt distributions. Moreover, since $h_t^{(0)}(x)$ carries no prompt content and only the attention maps $\Phi_{j, \mathrm{Attn}}$ ($j < \ell$) couple earlier positions $s < t$ to position $t$, all user-prompt information in $h_t^{(\ell)}(x)$ enters position $t$ through causal attention over $1 \le s < t$.
+corresponding to token IDs `(151645, 198, 151644, 77091, 198)`.
 
-### 6.2 Cross-Entropy Loss and Outer-Product Weight Gradients
+The readout $p_t = \psi_{\mathrm{out}}\!\big(h_t^{(L)}(x)\big)$ at this final prompt position $r = t$ gives the distribution of the assistant's first reply token $x_{t+1}$ (such as `"Sure"` versus `"I'm"`). Because $x_t = \texttt{\textbackslash n}$ (ID `198`) for every formatted prompt, the Layer-0 vector $h_t^{(0)}(x) = e(\texttt{\textbackslash n}) \in \R^d$ is bitwise identical across prompts and cancels when taking differences between prompt distributions. Moreover, since $h_t^{(0)}(x)$ carries no prompt content and only the attention maps $\Phi_{j, \mathrm{Attn}}$ ($j < \ell$) couple earlier positions $s < t$ to position $t$, all user-prompt information in $h_t^{(\ell)}(x)$ enters position $t$ through causal attention over $1 \le s < t$.
+
+On the GPU, generation begins with a *prefill* pass on the full length-$t$ array: all $28$ layers process the $t$ positions in parallel, store the rotated keys and values at positions $1, \dots, t$ in GPU memory (the KV cache), and evaluate `Readout` at $r = t$ to draw the first reply token $x_{t+1}$. Each subsequent *decode* step feeds only the single newly sampled token ID into the network, attends against the cached keys and values without recomputing earlier positions, appends the new key–value pair to the cache, and samples the next token until `<|im_end|>` (`151645`) is drawn and the generated IDs are decoded back to text. On the next user turn, the new `<|im_start|>user...<|im_start|>assistant\n` block is appended to the existing token array and prefilled from the cached prefix.
+
+---
+
+## 7. Cross-Entropy Loss and Weight Gradients
 
 Suppose position $t$ is supervised toward a target distribution $p^\star = (p^\star_k)_{k \in \mathcal{V}}^\top \in \Delta^{|\mathcal{V}| - 1}$, most often a one-hot vertex $p^\star = \mathbf{e}_{k^\star}$ placing mass $1$ on token $k^\star \in \mathcal{V}$. From the final normalized vector $\bar{h}_t := N_{\gamma_{\mathrm{final}}}\!\big(h_t^{(L)}(x)\big) \in \R^d$ to the scalar **cross-entropy loss** $\mathcal{L}$, the readout is the three-step smooth composition
 
