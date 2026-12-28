@@ -27,7 +27,7 @@ All numerical architectural constants for `Qwen2.5-1.5B-Instruct` are read from 
 
 ## 1. Next-Token Prediction as a Map on Bounded-Length Token Strings
 
-An autoregressive large language model (LLM) predicts the next token from preceding tokens by assigning a probability distribution over a finite vocabulary. Let $\mathcal{V}$ be a finite set of discrete tokens identified with $\{0, \dots, |\mathcal{V}| - 1\}$, and denote the $(|\mathcal{V}| - 1)$-dimensional probability simplex by
+A large language model (LLM) predicts the next token from preceding tokens by assigning a probability distribution over a finite vocabulary. Let $\mathcal{V}$ be a finite set of discrete tokens identified with $\{0, \dots, |\mathcal{V}| - 1\}$, and denote the $(|\mathcal{V}| - 1)$-dimensional probability simplex by
 
 $$
 \Delta^{|\mathcal{V}| - 1} := \left\{ p \in \R^{|\mathcal{V}|} \;\middle|\; p_k \ge 0 \text{ for all } k \in \mathcal{V},\; \sum_{k \in \mathcal{V}} p_k = 1 \right\}.
@@ -50,27 +50,34 @@ $$
 
 where for each $k \in \mathcal{V}$, the coordinate $p_\theta(k \mid x_1, \dots, x_t) \in [0, 1]$ is the probability assigned to candidate next token $k$ given $(x_1, \dots, x_t)$.
 
+Once $f_\theta$ is specified, multi-token continuations are generated **autoregressively**, meaning that each newly chosen token is appended back to the input string to predict the next one: starting from a prompt $(x_1, \dots, x_t)$ ($t < T_{\max}$), we choose $x_{t+1} \in \mathcal{V}$ using $f_\theta(x_1, \dots, x_t)$ (by taking $\arg\max_{k \in \mathcal{V}} p_\theta(k \mid x_1, \dots, x_t)$ or sampling from that distribution), feed the extended string $(x_1, \dots, x_t, x_{t+1})$ back into $f_\theta$ to choose $x_{t+2}$, and repeat one token at a time. Under sampling, the probability of generating a continuation $(x_{t+1}, \dots, x_T)$ given $(x_1, \dots, x_t)$ factors by the chain rule as $\prod_{r=t}^{T-1} p_\theta(x_{r+1} \mid x_1, \dots, x_r)$.
+
 ---
 
 ## 2. What Do "Decoder-Only" and "Causal" Mean in an LLM?
 
-### 2.1 Evaluating $f_\theta$ on All Prefixes of a Sequence
+### 2.1 Why a Transformer Evaluates $f_\theta$ on All Prefixes of a Sequence
 
-When a Transformer processes a sequence $x = (x_1, \dots, x_t) \in \mathcal{V}^t$ ($1 \le t \le T_{\max}$), it evaluates $f_\theta$ on all $t$ non-empty prefixes of $x$ at once, inducing the sequence-level map
+At first glance, predicting the next token after $(x_1, \dots, x_t)$ only requires a single output distribution $f_\theta(x_1, \dots, x_t) \in \Delta^{|\mathcal{V}| - 1}$. Why, then, is a Transformer formulated as a map returning $t$ distributions—one for every prefix $(x_1, \dots, x_r)$ ($1 \le r \le t$)? Two reasons motivate this construction:
+
+1. **Training on all prefixes in one pass.** During training, a text sequence $(x_1, \dots, x_t, x_{t+1}) \in \mathcal{V}^{t+1}$ supplies $t$ next-token supervision targets at once: predicting $x_2$ from $(x_1)$, predicting $x_3$ from $(x_1, x_2)$, and so on up to predicting $x_{t+1}$ from $(x_1, \dots, x_t)$. Evaluating a single-output black box $f_\theta$ separately on each prefix would require $t$ separate forward passes over overlapping substrings.
+2. **Multi-layer attention requires keeping all $t$ positions alive internally.** Inside a multi-layer attention network (Sections 3–4), an intermediate layer cannot collapse $(x_1, \dots, x_t)$ into a single vector in $\R^d$ and discard positions $1, \dots, t - 1$, because later attention layers at position $t$ still read the intermediate vectors across all positions $1, \dots, t$. Every internal layer is therefore a map $(\R^d)^t \to (\R^d)^t$ preserving sequence length $t$, designed so that the $r$-th position never reads tokens to its right ($s > r$). Under this left-to-right rule, when $(x_1, \dots, x_t)$ passes through the layers, the state computed at position $r \le t$ is automatically the same state that would be computed at the end of the shorter input $(x_1, \dots, x_r)$.
+
+Applying the vocabulary readout at all $t$ positions packages the $t$ prefix predictions into a single sequence-level map
 
 $$
 \mathcal{F}_\theta^{(t)} : \mathcal{V}^t \longrightarrow \big(\Delta^{|\mathcal{V}| - 1}\big)^t, \qquad (x_1, \dots, x_t) \longmapsto \Big(f_\theta(x_1),\; f_\theta(x_1, x_2),\; \dots,\; f_\theta(x_1, \dots, x_t)\Big),
 $$
 
-whose $r$-th component is $\big(\pi_r \circ \mathcal{F}_\theta^{(t)}\big)(x_1, \dots, x_t) = f_\theta(x_1, \dots, x_r)$. Because the $r$-th output depends on the entire prefix $(x_1, \dots, x_r)$, $\mathcal{F}_\theta^{(t)}$ is not a Cartesian product map $\varphi_1 \times \cdots \times \varphi_t : \mathcal{V}^t \to (\Delta^{|\mathcal{V}| - 1})^t$ unless each $f_\theta(x_1, \dots, x_r)$ is degenerate and depends on $x_r$ alone. Across different sequence lengths, concatenating one extra token $a \in \mathcal{V}$ onto $x \in \mathcal{V}^t$ ($t < T_{\max}$) leaves the first $t$ output distributions unchanged:
+whose $r$-th component is $\big(\pi_r \circ \mathcal{F}_\theta^{(t)}\big)(x_1, \dots, x_t) = f_\theta(x_1, \dots, x_r)$. Note that being "autoregressive" (Section 1) and computing all prefixes simultaneously via $\mathcal{F}_\theta^{(t)}$ are distinct concepts: an autoregressive model that depended only on the last two tokens via $\psi(x_{t-1}, x_t)$ would still generate text autoregressively without computing $f_\theta(x_1), \dots, f_\theta(x_1, \dots, x_{t-1})$. Because the $r$-th component of $\mathcal{F}_\theta^{(t)}$ depends on the whole prefix $(x_1, \dots, x_r)$, $\mathcal{F}_\theta^{(t)}$ is not a Cartesian product map $\varphi_1 \times \cdots \times \varphi_t : \mathcal{V}^t \to (\Delta^{|\mathcal{V}| - 1})^t$ unless each $f_\theta(x_1, \dots, x_r)$ is degenerate and depends on $x_r$ alone. Across different sequence lengths, concatenating one extra token $a \in \mathcal{V}$ onto $x \in \mathcal{V}^t$ ($t < T_{\max}$) leaves the first $t$ output distributions unchanged:
 
 $$
 (\pi_1, \dots, \pi_t) \circ \mathcal{F}_\theta^{(t + 1)}(x \cdot a) = \mathcal{F}_\theta^{(t)}(x).
 $$
 
-Writing $(p_1, \dots, p_t) := \mathcal{F}_\theta^{(t)}(x_1, \dots, x_t)$, training and generation use this tuple in two distinct ways:
-- *Training*: Given a ground-truth token string $(x_1, \dots, x_t, x_{t+1})$, one forward pass of $\mathcal{F}_\theta^{(t)}$ computes all $t$ distributions $(p_1, \dots, p_t)$ in parallel because the $r$-th component depends only on $(x_1, \dots, x_r)$. Conditioning each next-token prediction on the ground-truth prefix $(x_1, \dots, x_r)$ rather than on the model's own sampled tokens is called *teacher forcing*; the single-pass parallelism across $r = 1, \dots, t$ comes from causality rather than from teacher forcing itself.
-- *Autoregressive generation*: Given a prompt $x = (x_1, \dots, x_t)$, the first $t - 1$ distributions $p_1, \dots, p_{t-1}$ are unused, and only $p_t = \big(\pi_t \circ \mathcal{F}_\theta^{(t)}\big)(x) = f_\theta(x_1, \dots, x_t) \in \Delta^{|\mathcal{V}| - 1}$ is used to select $x_{t+1}$ (via $\arg\max_{k \in \mathcal{V}} (p_t)_k$ or sampling from $p_t$).
+Writing $(p_1, \dots, p_t) := \mathcal{F}_\theta^{(t)}(x_1, \dots, x_t)$, training and generation use this $t$-tuple differently:
+- *Training*: Given a ground-truth token string $(x_1, \dots, x_t, x_{t+1})$, one forward pass of $\mathcal{F}_\theta^{(t)}$ produces all $t$ distributions $(p_1, \dots, p_t)$ at once so that next-token losses against $(x_2, \dots, x_{t+1})$ can be summed together. Conditioning each prediction on the ground-truth prefix $(x_1, \dots, x_r)$ rather than on the model's own sampled tokens is called *teacher forcing*; being able to compute all $t$ distributions in one pass comes from the left-to-right structure of $\mathcal{F}_\theta^{(t)}$, not from teacher forcing itself.
+- *Generation*: Given a prompt $x = (x_1, \dots, x_t)$, only the last component $p_t = \big(\pi_t \circ \mathcal{F}_\theta^{(t)}\big)(x) = f_\theta(x_1, \dots, x_t)$ is needed to select $x_{t+1}$. The earlier distributions $p_1, \dots, p_{t-1}$ are unused; in practice, inference engines skip applying the final readout matrix at positions $1, \dots, t - 1$ altogether, even though the preceding layers still compute intermediate vectors across all positions $1, \dots, t$ so that the final attention layer at position $t$ can read them.
 
 ### 2.2 Definition of Causal Maps, and Encoder vs. Decoder-Only
 
