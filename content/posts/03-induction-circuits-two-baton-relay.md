@@ -5,6 +5,7 @@ date: "2026-12-28"
 tags: "Induction Heads, Attention Circuits, Linear Algebra, Qwen2.5"
 status: "Complete"
 order: 3
+hidden: "true"
 summary: "An elementary swap-invariance proof of the single-layer induction deadlock, a minimal R^4 = R^2 + R^2 direct-sum construction, and four white-box experiments across all 336 attention heads of Qwen2.5-1.5B-Instruct: semantics-free line-integral scanning, shuffled-pair dynamic lookup, cross-layer two-baton causal knockouts, and data-free K-composition matrix verification."
 ---
 

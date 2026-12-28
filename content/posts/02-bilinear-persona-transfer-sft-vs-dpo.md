@@ -5,6 +5,7 @@ date: "2026-12-28"
 tags: "Fine-Tuning Dynamics, Linear Algebra, SFT vs DPO, Persona Vectors"
 status: "Complete"
 order: 2
+hidden: "true"
 summary: "White-box measurement of 6-persona steering geometry and explicit extraction of 1536×1536 bilinear transfer matrices M_SFT and M_DPO across 18.87M exact parameter gradients on Qwen2.5-1.5B-Instruct, explaining why SFT induces 3.7x larger shared gradient drift u_0, why S_DPO has an indefinite spectrum, and when kernel-ridge bilinear forms beat isotropic inner products out of sample."
 ---
 

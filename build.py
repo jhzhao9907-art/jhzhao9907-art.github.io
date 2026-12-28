@@ -56,6 +56,7 @@ class DocItem:
     summary: str = ""
     status: str = "Draft Shell"
     order: int = 100
+    hidden: bool = False
     body_html: str = ""
     toc_html: str = ""
     source_path: Path | None = None
@@ -117,6 +118,9 @@ class MathSafeMarkdownConverter:
             return stash(f"<code>{html.escape(m.group(1))}</code>")
 
         text = re.sub(r"`([^`\n]+)`", _repl_inline_code, text)
+
+        # 2b. Strip HTML comments <!-- ... --> (after code blocks are shielded)
+        text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
 
         # 3. Shield display math $$...$$ and \[...\]
         def _repl_display_dollar(m: re.Match[str]) -> str:
@@ -471,6 +475,7 @@ def load_doc(md_path: Path, conv: MathSafeMarkdownConverter) -> DocItem:
         summary=meta.get("summary", ""),
         status=meta.get("status", "Published"),
         order=int(meta.get("order", "100")),
+        hidden=meta.get("hidden", "").strip().lower() in ("true", "1", "yes"),
         body_html=body_html,
         toc_html=toc_html,
         source_path=md_path,
@@ -497,12 +502,13 @@ def build_site() -> None:
     if ASSETS_DIR.exists():
         shutil.copytree(ASSETS_DIR, SITE_DIR / "assets", dirs_exist_ok=True)
 
-    # Build posts
+    # Build posts (skipping hidden drafts)
     posts: list[DocItem] = []
     if CONTENT_POSTS.exists():
         for p in sorted(CONTENT_POSTS.glob("*.md")):
             doc = load_doc(p, conv)
-            posts.append(doc)
+            if not doc.hidden:
+                posts.append(doc)
     posts.sort(key=lambda d: (d.order, d.date), reverse=False)
 
     for doc in posts:

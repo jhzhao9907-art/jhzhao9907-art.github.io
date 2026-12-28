@@ -298,7 +298,13 @@ def main() -> None:
 
     posts: list[build.DocItem] = []
     for p in sorted((BLOG_ROOT / "content" / "posts").glob("*.md")):
-        posts.append(build.load_doc(p, conv))
+        doc = build.load_doc(p, conv)
+        if not doc.hidden:
+            posts.append(doc)
+        else:
+            stale = EXPORT_DIR / f"{doc.slug}.html"
+            if stale.exists():
+                stale.unlink()
     posts.sort(key=lambda d: (d.order, d.date))
 
     for doc in posts:

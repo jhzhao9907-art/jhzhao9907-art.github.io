@@ -5,6 +5,7 @@ date: "2026-12-28"
 tags: "Mechanistic Interpretability, AI Safety, Linear Algebra, Qwen2.5"
 status: "Complete"
 order: 1
+hidden: "true"
 summary: "Complete white-box anatomy of safety refusal on Qwen2.5-1.5B-Instruct: cross-layer basis rotation (C_{15,27} = 0.233), exact 336-head + 28-MLP refusal ledger closure, orthogonal-complement raw material compression into a mid-layer rank-1 throat, zero-hook micro-surgical weight orthogonalization (0/24 refusals at D_KL = 0.0716), SGD/AdamW rank-1 emergence in MiniQwen, and experimental verification of a 60° two-category refusal bifurcation with 5/6 cross-category hijacking."
 ---
 
