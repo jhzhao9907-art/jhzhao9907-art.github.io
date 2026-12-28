@@ -16,7 +16,7 @@ Before writing down formulas, it helps to have a rough picture of the whole mode
 
 In `Qwen2.5-1.5B-Instruct` (whose dimensions are recorded in its `config.json`), the shared residual-stream space has dimension $d = 1536$ and the model stacks $L = 28$ layers. Within each layer, attention uses $n_q = 12$ query heads of dimension $d_k = 128$ sharing $n_{kv} = 2$ key–value groups, and the MLP expands to an intermediate width of $d_{\mathrm{ff}} = 8960$. At the input and output boundaries, the vocabulary table has $|\mathcal{V}| = 151{,}936$ rows and the maximum context length is $T_{\max} = 32{,}768$. Counting all weight matrices and normalization vectors together gives $P = 1{,}543{,}714{,}304$ real parameters.
 
-In the sections below, we go through these pieces one by one and write out each of them in detail, starting from the overall input–output map of the model and then looking inside the layers and the training gradient. (Throughout, we write ${}^\top$ for matrix transpose, index sequence positions $1, \dots, t$ starting from $1$, and index layers, attention heads, and vocabulary token IDs starting from $0$ to match the code.)
+In the sections below, we go through these pieces one by one and write out each of them in detail, starting from the overall input–output map of the model and then looking inside the layers and the training gradient.
 
 ---
 
