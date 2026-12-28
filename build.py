@@ -40,7 +40,7 @@ SITE_DIR = ROOT / "_site"
 
 SITE_CONFIG = {
     "site_title": "Jiaheng's Research Notebook",
-    "tagline": "Pure Mathematics (Algebra & Topology) -> White-Box Mechanistic Interpretability & AI Safety",
+    "tagline": "Pure Mathematics (Algebra & Topology) → Study & White-Box Lab Notes on LLM Architecture (Qwen2.5-1.5B)",
     "author": "Jiaheng",
     "github_url": "https://github.com/jhzhao9907-art",
 }
@@ -561,10 +561,22 @@ def build_site() -> None:
             """
         )
 
+    intro_html = ""
+    intro_path = CONTENT_PAGES / "intro.md"
+    if intro_path.exists():
+        intro_doc = load_doc(intro_path, conv)
+        intro_html = (
+            f'<div class="hero-intro post-body">'
+            f'<div class="hero-intro-label">{html.escape(intro_doc.title)}</div>'
+            f"{intro_doc.body_html}"
+            f"</div>"
+        )
+
     index_main = f"""
     <section class="hero">
       <h1>{html.escape(SITE_CONFIG["site_title"])}</h1>
       <p class="hero-sub">{html.escape(SITE_CONFIG["tagline"])}</p>
+      {intro_html}
     </section>
     <section class="post-list">
       {''.join(cards)}

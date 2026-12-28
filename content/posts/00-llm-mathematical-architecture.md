@@ -8,6 +8,10 @@ order: 0
 summary: "A zero-jargon mathematical specification of a modern decoder-only Transformer: truncated free-monoid signature, sequence-level causal maps, the shared ambient space and residual stream, GQA + RoPE QK/OV decomposition, SwiGLU MLP, the 57 residual writers, and rank-1 cross-entropy gradients."
 ---
 
+::: note Series Introduction
+This four-part series consists of my study and white-box lab notes written while using an open-weight language model (`Qwen2.5-1.5B-Instruct`) as a concrete testbed to learn modern LLM architecture and mechanistic interpretability from scratch. Rather than relying on informal metaphors, these notes write out every map, domain, codomain, and weight matrix in plain finite-dimensional linear algebra and multivariable calculus—starting here with the architecture itself, and continuing with hands-on tensor exercises on refusal directions ([Note 01](./01-refusal-funnel-and-60deg-bifurcation.html)), persona vectors and `SFT`/`DPO` weight updates ([Note 02](./02-bilinear-persona-transfer-sft-vs-dpo.html)), and two-layer induction circuits ([Note 03](./03-induction-circuits-two-baton-relay.html)).
+:::
+
 ## 1. Autoregressive Next-Token Prediction as a Map on a Truncated Free Monoid
 
 An autoregressive large language model (LLM) predicts the next token from all preceding tokens by assigning a probability distribution over a finite vocabulary. Let $\mathcal{V}$ be a finite vocabulary of discrete tokens (identified with $\{1, \dots, |\mathcal{V}|\}$; in `Qwen2.5-1.5B-Instruct`, $|\mathcal{V}| = 151{,}936$), and denote the $(|\mathcal{V}| - 1)$-dimensional probability simplex by
