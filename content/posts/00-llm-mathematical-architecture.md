@@ -184,14 +184,37 @@ $$
 Projecting onto the unit sphere $S^{d-1}$ would give vectors $v$ with $\sum_{i=1}^d v_i^2 = 1$ and typical coordinates $|v_i| \sim 1 / \sqrt{d} \approx 0.0255$ at $d = 1536$; dividing by $\sqrt{\frac{1}{d}\norm{h}_2^2}$ instead projects $\R^d \setminus \{0\}$ radially onto the sphere $\sqrt{d}\, S^{d-1}$ of radius $\sqrt{d} \approx 39.19$, keeping the mean squared coordinate near $1$ prior to $\gamma$. Adding $\varepsilon = 10^{-6}$ removes the singularity at $h = 0$ so that $N_\gamma \in C^\infty(\R^d, \R^d)$ everywhere. Finally, at inference time $N_\gamma(h)$ is followed by a linear map $W$, so $W \operatorname{diag}(\gamma)$ could be absorbed into the columns of an unconstrained matrix $W$ (with the caveat that under tied embeddings $W_U = W_E$, absorbing $\gamma_{\mathrm{final}}$ into $W_U$ would break weight tying with $W_E$). During training, $\gamma_i$ updates an entire coordinate axis at once, and in many training recipes normalization gains are excluded from Frobenius weight decay.
 <!-- VERIFY V5: Qwen2.5 pretraining weight-decay exclusions for RMSNorm gains are not publicly specified in config.json; phrased as common training practice. -->
 
-**Final Unembedding Readout ($\mathrm{Readout} = \psi_{\mathrm{out}}^{\times t} : (\R^d)^t \to (\Delta^{|\mathcal{V}| - 1})^t$).** Define the single-vector readout $\psi_{\mathrm{out}} := \mathrm{Softmax} \circ W_U \circ N_{\gamma_{\mathrm{final}}} : \R^d \to \Delta^{|\mathcal{V}| - 1}$. At each position $r \in \{1, \dots, t\}$, the layer-$L$ vector $h_r^{(L)}(x) \in \R^d$ is normalized to $\bar{h}_r(x) := N_{\gamma_{\mathrm{final}}}\!\big(h_r^{(L)}(x)\big) \in \R^d$, mapped to **logits** $z_r := W_U \bar{h}_r(x) \in \R^{|\mathcal{V}|}$ by $W_U \in \R^{|\mathcal{V}| \times d}$ (in `Qwen2.5-1.5B-Instruct`, `tie_word_embeddings = True`, so $W_U = W_E$), and mapped into the open simplex via $\mathrm{Softmax} : \R^{|\mathcal{V}|} \to \Delta^{|\mathcal{V}| - 1}$:
+**Output Readout / Unembedding ($\mathrm{Readout} = \psi_{\mathrm{out}}^{\times t} : (\R^d)^t \to (\Delta^{|\mathcal{V}| - 1})^t$).** Whereas token embedding maps discrete token IDs in $\mathcal{V}$ *into* $\R^d$, the final stage of the network reverses direction: at each position $r \in \{1, \dots, t\}$, it converts the layer-$L$ residual vector $h_r^{(L)}(x) \in \R^d$ back into a probability distribution over $\mathcal{V}$ (hence the terms **unembedding** and **readout**). Sequence-wide, $\mathrm{Readout} = \psi_{\mathrm{out}}^{\times t}$ applies the single-vector map
 
 $$
-z_{r, k} = \ip{w_{U, k}}{\bar{h}_r(x)}, \qquad
-(p_r)_k = \mathrm{Softmax}(z_r)_k := \frac{\exp(z_{r, k})}{\sum_{k' \in \mathcal{V}} \exp(z_{r, k'})} \in (0, 1) \qquad (k \in \mathcal{V}),
+\psi_{\mathrm{out}} := \mathrm{Softmax} \circ W_U \circ N_{\gamma_{\mathrm{final}}} : \R^d \longrightarrow \Delta^{|\mathcal{V}| - 1}
 $$
 
-where $w_{U, k} := (W_{U, k, \cdot})^\top \in \R^d$ is the $k$-th readout row vector. At the last position $r = t$, this is the definition of $f_\theta$ from Section 1: $f_\theta(x) = \pi_t\, \mathcal{G}_\theta^{(t)}(x) = \psi_{\mathrm{out}}\!\big(h_t^{(L)}(x)\big)$. At an earlier position $r < t$, Proposition 1 gives $\psi_{\mathrm{out}}\!\big(h_r^{(L)}(x)\big) = f_\theta(x_{1:r})$.
+independently at each position $r$ in three steps:
+
+**Step 1: Final `RMSNorm` (stabilizing vector scale after $L$ additions).** Because $h_r^{(L)}(x)$ accumulates $L = 28$ layers of residual additions, its norm can grow large and vary across prompts; normalizing first produces a scale-controlled vector
+
+$$
+\bar{h}_r(x) := N_{\gamma_{\mathrm{final}}}\!\big(h_r^{(L)}(x)\big) \in \R^d.
+$$
+
+**Step 2: Inner-product scoring against vocabulary vectors (`logits` and weight tying).** Next, multiply $\bar{h}_r(x)$ by the **unembedding matrix** $W_U \in \R^{|\mathcal{V}| \times d}$ to form a real score vector $z_r := W_U \bar{h}_r(x) \in \R^{|\mathcal{V}|}$ (called **logits**). Denoting the $k$-th row transposed of $W_U$ by $w_{U, k} := (W_{U, k, \cdot})^\top \in \R^d$ (the output representation vector of candidate token $k \in \mathcal{V}$), the $k$-th score is the Euclidean inner product
+
+$$
+z_{r, k} = \ip{w_{U, k}}{\bar{h}_r(x)} \in \R,
+$$
+
+measuring how strongly $\bar{h}_r(x)$ aligns with token $k$. Because a $151{,}936 \times 1536$ table contains $233{,}373{,}696$ entries (roughly $15\%$ of the `1.5B` parameter budget), `Qwen2.5-1.5B-Instruct` sets `tie_word_embeddings = True` so that $W_U = W_E$: each token $k$ reuses the same vector $w_{U, k} = e(k) \in \R^d$ for input lookup and output scoring (larger checkpoints such as `Qwen2.5-7B` untie $W_U \neq W_E$).
+
+**Step 3: `Softmax` (turning arbitrary real scores into probabilities).** The scores $z_{r, k} \in \R$ take both positive and negative values and do not sum to $1$. Applying $\exp(\cdot)$ coordinate-wise makes every coordinate strictly positive while preserving order ($z_{r, k_1} > z_{r, k_2} \iff \exp(z_{r, k_1}) > \exp(z_{r, k_2})$), and dividing by the total sum maps $z_r$ into the open simplex $\Delta^{|\mathcal{V}| - 1}$:
+
+$$
+(p_r)_k = \mathrm{Softmax}(z_r)_k := \frac{\exp(z_{r, k})}{\sum_{k' \in \mathcal{V}} \exp(z_{r, k'})} \in (0, 1) \qquad (k \in \mathcal{V}).
+$$
+
+(The name `Softmax` reflects that when $z_r$ has a unique maximizer $k^\star = \arg\max_k z_{r, k}$, rescaling $z_r$ by $\beta \to +\infty$ concentrates $\mathrm{Softmax}(\beta z_r)$ onto the one-hot vertex $\mathbf{e}_{k^\star}$, smoothly approximating the indicator of the maximum.)
+
+At the last position $r = t$, this readout is the definition of $f_\theta$ from Section 1: $f_\theta(x) = \pi_t\, \mathcal{G}_\theta^{(t)}(x) = \psi_{\mathrm{out}}\!\big(h_t^{(L)}(x)\big)$. At any earlier position $r < t$, Proposition 1 gives $\psi_{\mathrm{out}}\!\big(h_r^{(L)}(x)\big) = f_\theta(x_{1:r})$.
 
 ---
 
