@@ -17,7 +17,7 @@ In `Qwen2.5-1.5B-Instruct`, the shared residual-stream space has dimension $d = 
 
 ## 1. Next-Token Prediction as a Map on Token Strings
 
-A large language model predicts the next token from the preceding tokens by outputting a probability vector over a finite index set. Let $\mathcal{V} := \{0, \dots, 151{,}935\}$ be this output index set ($|\mathcal{V}| =$ `config.vocab_size` $= 151{,}936$), and write
+A large language model predicts the next token from the preceding tokens by outputting a probability vector over a finite index set. Let $\mathcal{V} := \{0, \dots, 151{,}935\}$ be this output index set ($|\mathcal{V}| = 151{,}936$), and write
 
 $$
 \Delta^{|\mathcal{V}| - 1} := \left\{ p \in \R^{|\mathcal{V}|} \;\middle|\; p_k \ge 0 \text{ for all } k \in \mathcal{V},\; \sum_{k \in \mathcal{V}} p_k = 1 \right\}
@@ -25,7 +25,7 @@ $$
 
 for the probability simplex on $\mathcal{V}$ (throughout, $\Delta$ with a superscript denotes a probability simplex, whereas $\Delta$ with a subscript or in $\Delta h$ will denote an additive layer update). The tokenizer uses only $\mathcal{V}_{\mathrm{tok}} = \{0, \dots, 151{,}664\}$ ($151{,}643$ byte-level BPE tokens plus $22$ special tokens, IDs $151{,}643$–$151{,}664$); the remaining $271$ padding rows never occur in tokenized text, though `Softmax` assigns them small positive probability.
 
-Let $\mathcal{V}^* = \bigsqcup_{t = 0}^{\infty} \mathcal{V}^t$ be the free monoid under concatenation $(x, x') \mapsto x \cdot x'$, with empty string $t = 0$ as identity. The forward pass of Sections 3–5 is defined for all $t \ge 1$; restricting to $1 \le t \le T_{\max} = 32{,}768$ (`max_position_embeddings`) gives the subset
+Let $\mathcal{V}^* = \bigsqcup_{t = 0}^{\infty} \mathcal{V}^t$ be the free monoid under concatenation $(x, x') \mapsto x \cdot x'$, with empty string $t = 0$ as identity. The forward pass of Sections 3–5 is defined for all $t \ge 1$; restricting to $1 \le t \le T_{\max} = 32{,}768$ gives the subset
 
 $$
 \mathcal{V}^{\le T_{\max}} := \bigsqcup_{t = 1}^{T_{\max}} \mathcal{V}^t \subset \mathcal{V}^*,
@@ -145,8 +145,7 @@ h_r^{(\ell)}(x) := \big(\pi_r \circ \mathcal{H}^{(\ell)}\big)(x) \in \R^d, \qqua
 \tilde{h}_r^{(\ell)}(x) := \big(\pi_r \circ \widetilde{\mathcal{H}}^{(\ell)}\big)(x) \in \R^d,
 $$
 
-so $H^{(\ell)}(x) = \big(h_1^{(\ell)}(x), \dots, h_t^{(\ell)}(x)\big)$. (When $x$ is fixed, we abbreviate $h_r^{(\ell)}(x)$ and $\tilde{h}_r^{(\ell)}(x)$ by $h_r^{(\ell)}$ and $\tilde{h}_r^{(\ell)}$. In mechanistic interpretability, $h_r^{(\ell)}$ and $\tilde{h}_r^{(\ell)}$ are called `resid_pre` and `resid_mid`. In HuggingFace `transformers`, `output_hidden_states` returns the tuple of sequence states, except that its final entry `hidden_states[-1]` already includes the final `RMSNorm`, corresponding to $N_{\gamma_{\mathrm{final}}}^{\times t}\!\big(H^{(L)}(x)\big)$ rather than raw $H^{(L)}(x)$.)
-<!-- VERIFY V3: Confirmed in local transformers 5.27.1 Qwen2Model.forward: hidden_states = self.norm(hidden_states) runs before the final hidden state is captured, so hidden_states[-1] equals N_{\gamma_final}(H^(L)); verify if an older transformers version is targeted. -->
+so $H^{(\ell)}(x) = \big(h_1^{(\ell)}(x), \dots, h_t^{(\ell)}(x)\big)$. (When $x$ is fixed, we abbreviate $h_r^{(\ell)}(x)$ and $\tilde{h}_r^{(\ell)}(x)$ by $h_r^{(\ell)}$ and $\tilde{h}_r^{(\ell)}$.)
 
 At position $r \in \{1, \dots, t\}$, layer $\ell$ acts by two successive vector additions in $\R^d$:
 
@@ -202,7 +201,7 @@ $$
 z_{r, k} = \ip{w_{U, k}}{\bar{h}_r(x)} \in \R.
 $$
 
-In `Qwen2.5-1.5B-Instruct`, `tie_word_embeddings = True` sets $W_U = W_E$ (a $151{,}936 \times 1536$ matrix has $233{,}373{,}696$ entries, about $15\%$ of the model's parameters), so $w_{U, k} = e(k)$ for every $k \in \mathcal{V}$ (larger checkpoints such as `Qwen2.5-7B` untie $W_U \neq W_E$).
+`Qwen2.5-1.5B-Instruct` ties the output and input tables by setting $W_U = W_E$ (a $151{,}936 \times 1536$ matrix has $233{,}373{,}696$ entries, about $15\%$ of the model's parameters), so $w_{U, k} = e(k)$ for every $k \in \mathcal{V}$ (larger checkpoints such as `Qwen2.5-7B` untie $W_U \neq W_E$).
 
 **Step 3: `Softmax`.** Applying $\exp$ coordinate-wise makes the real scores strictly positive without changing their order, and dividing by their sum turns $z_r$ into a probability vector in the interior of $\Delta^{|\mathcal{V}| - 1}$:
 
@@ -248,7 +247,7 @@ $$
 \rho : (\Z, +) \longrightarrow SO(2)^{d_k / 2} \subset O(d_k).
 $$
 
-To match HuggingFace's `rotate_half` indexing on $\R^{d_k}$ ($d_k = 128$ even), we index the standard basis of $\R^{d_k}$ from $0$ as $\{\mathbf{e}_0, \dots, \mathbf{e}_{d_k - 1}\}$ and let $j \in \{0, \dots, d_k / 2 - 1\}$ index the $d_k / 2 = 64$ mutually orthogonal $2$-planes $\bigoplus_{j=0}^{d_k/2 - 1} \spanv\{\mathbf{e}_j, \mathbf{e}_{j + d_k/2}\}$ under half-split coordinate pairing. With RoPE base $10^6$ and angular frequencies $\omega_j := 10^{-6 \cdot (2j / d_k)}$ for $j \in \{0, \dots, 63\}$, the operator $\rho(n) \in O(d_k)$ ($n \in \Z$) acts on the $j$-th $2$-plane by rotation through angle $n \omega_j$:
+Indexing the standard basis of $\R^{d_k}$ ($d_k = 128$ even) from $0$ as $\{\mathbf{e}_0, \dots, \mathbf{e}_{d_k - 1}\}$, let $j \in \{0, \dots, d_k / 2 - 1\}$ index the $d_k / 2 = 64$ mutually orthogonal $2$-planes $\bigoplus_{j=0}^{d_k/2 - 1} \spanv\{\mathbf{e}_j, \mathbf{e}_{j + d_k/2}\}$. With RoPE base $10^6$ and angular frequencies $\omega_j := 10^{-6 \cdot (2j / d_k)}$ for $j \in \{0, \dots, 63\}$, the operator $\rho(n) \in O(d_k)$ ($n \in \Z$) acts on the $j$-th $2$-plane by rotation through angle $n \omega_j$:
 
 $$
 \rho(n)\, \mathbf{e}_j = \cos(n\omega_j)\, \mathbf{e}_j + \sin(n\omega_j)\, \mathbf{e}_{j + d_k/2}, \qquad
@@ -263,7 +262,7 @@ $$
 
 ### 4.3 Causal Attention Weights and the Per-Head Decomposition
 
-For each query position $r \in \{1, \dots, t\}$, restricting source indices to $1 \le s \le r$ (the **causal mask**, implemented in code by setting $S_{r, s}^{(\ell, a)} = -\infty$ for $s > r$) and applying $\mathrm{Softmax}$ produces a weight vector $\alpha_{r, \cdot}^{(\ell, a)} \in \Delta^{r - 1}$ over the prefix:
+For each query position $r \in \{1, \dots, t\}$, restricting source indices to $1 \le s \le r$ (the **causal mask**) and applying $\mathrm{Softmax}$ produces a weight vector $\alpha_{r, \cdot}^{(\ell, a)} \in \Delta^{r - 1}$ over the prefix:
 
 $$
 \alpha_{r, s}^{(\ell, a)} := \frac{\exp\!\big(S_{r, s}^{(\ell, a)}\big)}{\sum_{s'=1}^{r} \exp\!\big(S_{r, s'}^{(\ell, a)}\big)} \in (0, 1], \qquad \sum_{s=1}^{r} \alpha_{r, s}^{(\ell, a)} = 1.
@@ -275,13 +274,13 @@ $$
 o_r^{(\ell, a)} := \sum_{s=1}^{r} \alpha_{r, s}^{(\ell, a)} v_s^{(\ell, g(a))} \in \R^{d_k}.
 $$
 
-In code, $(o_r^{(\ell, 0)}, \dots, o_r^{(\ell, n_q - 1)})$ are concatenated in $\bigoplus_{a=0}^{n_q - 1} \R^{d_k} \cong \R^d$ and multiplied by $W_O^{(\ell)} \in \R^{d \times (n_q d_k)}$ (which is $1536 \times 1536$ with no bias in `Qwen2.5-1.5B-Instruct`). Partitioning $W_O^{(\ell)}$ into $n_q$ column blocks of width $d_k$,
+Stacking $(o_r^{(\ell, 0)}, \dots, o_r^{(\ell, n_q - 1)})$ into a single vector in $\bigoplus_{a=0}^{n_q - 1} \R^{d_k} \cong \R^{n_q d_k}$ and multiplying by $W_O^{(\ell)} \in \R^{d \times (n_q d_k)}$ ($1536 \times 1536$ with no bias in `Qwen2.5-1.5B-Instruct`) maps the head outputs back to $\R^d$. Partitioning $W_O^{(\ell)}$ into $n_q$ column blocks of width $d_k$,
 
 $$
 W_O^{(\ell)} = \begin{bmatrix} W_O^{(\ell, 0)} & W_O^{(\ell, 1)} & \cdots & W_O^{(\ell, n_q - 1)} \end{bmatrix}, \qquad W_O^{(\ell, a)} \in \R^{d \times d_k},
 $$
 
-rewrites the concatenation and projection as a sum of $n_q$ per-head terms in $\R^d$:
+rewrites this projection as a sum of $n_q$ per-head terms in $\R^d$:
 
 ::: summary Summary: Per-Head Decomposition
 At layer $\ell$ and position $r$, the attention increment decomposes into $n_q$ parallel head contributions that do not interact within layer $\ell$:
@@ -351,18 +350,18 @@ $$
 Across the $L$-layer Transformer, every vector added into $\R^d$ comes from one of $1 + 2L$ matrices ($1 + 2 \times 28 = 57$ matrices in `Qwen2.5-1.5B-Instruct`): the embedding matrix $W_E \in \R^{|\mathcal{V}| \times d}$, the $L$ attention output matrices $W_O^{(j)} \in \R^{d \times d}$, and the $L$ MLP down-projections $W_{\mathrm{down}}^{(j)} \in \R^{d \times d_{\mathrm{ff}}}$.
 :::
 
-Although this telescoping expansion is an algebraic vector identity for every input $x$, the summands are not causally independent: each $o_r^{(j, a)}(x)$ and $m_r^{(j)}(x)$ is a nonlinear function of earlier layers across all prefix positions $1, \dots, r$. Even so, because linear maps distribute over vector sums and $W_O^{(j)}, W_{\mathrm{down}}^{(j)}$ have no additive bias in `Qwen2.5`, left-multiplying every $W_O^{(j)}$ and $W_{\mathrm{down}}^{(j)}$ by a projection matrix $P_{\mathcal{U}} : \R^d \to \mathcal{U}$ (and right-multiplying the row table $W_E$ by $P_{\mathcal{U}}^\top$, after untying $W_U$ from $W_E$) confines $H^{(\ell)}(x) \in \mathcal{U}^t$ at every layer and position without runtime hooks.
+Although this telescoping expansion is an algebraic vector identity for every input $x$, the summands are not causally independent: each $o_r^{(j, a)}(x)$ and $m_r^{(j)}(x)$ is a nonlinear function of earlier layers across all prefix positions $1, \dots, r$. Even so, because linear maps distribute over vector sums and $W_O^{(j)}, W_{\mathrm{down}}^{(j)}$ have no additive bias in `Qwen2.5`, left-multiplying every $W_O^{(j)}$ and $W_{\mathrm{down}}^{(j)}$ by a projection matrix $P_{\mathcal{U}} : \R^d \to \mathcal{U}$ (and right-multiplying the row table $W_E$ by $P_{\mathcal{U}}^\top$, after untying $W_U$ from $W_E$) confines $H^{(\ell)}(x) \in \mathcal{U}^t$ at every layer and position.
 
 Collecting all parameter tensors from Sections 3–5 defines the **weight space** $\Theta \cong \R^P$ as the direct product summarized below:
 
 | Module | Parameter Tensors ($\ell \in \{0, \dots, 27\}$, or global) | Shape / Count in `Qwen2.5-1.5B-Instruct` | Real Entries |
 | :--- | :--- | :---: | ---: |
-| Token Embedding & Tied Readout | $W_E = W_U$ (`tie_word_embeddings = True`) | $151{,}936 \times 1536$ | $233{,}373{,}696$ |
+| Token Embedding & Tied Readout | $W_E = W_U$ | $151{,}936 \times 1536$ | $233{,}373{,}696$ |
 | Pre-Attention `RMSNorm` ($\times 28$) | $\gamma_{\ell, \mathrm{attn}}$ | $1536$ | $28 \times 1{,}536 = 43{,}008$ |
 | Query Projections ($\times 28$, $n_q = 12$) | $\{W_Q^{(\ell, a)}, b_Q^{(\ell, a)}\}_{a=0}^{11}$ | $12 \times (128 \times 1536 + 128)$ | $28 \times 2{,}360{,}832 = 66{,}103{,}296$ |
 | Key & Value Projections ($\times 28$, $n_{kv} = 2$) | $\{W_K^{(\ell, c)}, b_K^{(\ell, c)}, W_V^{(\ell, c)}, b_V^{(\ell, c)}\}_{c=0}^{1}$ | $2 \times 2 \times (128 \times 1536 + 128)$ | $28 \times 786{,}944 = 22{,}034{,}432$ |
 | Attention Output $W_O$ ($\times 28$, no bias) | $W_O^{(\ell)} = [W_O^{(\ell, 0)} \cdots W_O^{(\ell, 11)}]$ | $1536 \times 1536$ | $28 \times 2{,}359{,}296 = 66{,}060{,}288$ |
-| Post-Attention `RMSNorm` ($\times 28$; HF name, pre-MLP norm) | $\gamma_{\ell, \mathrm{mlp}}$ | $1536$ | $28 \times 1{,}536 = 43{,}008$ |
+| Pre-MLP `RMSNorm` ($\times 28$) | $\gamma_{\ell, \mathrm{mlp}}$ | $1536$ | $28 \times 1{,}536 = 43{,}008$ |
 | `SwiGLU` MLP ($\times 28$, no bias) | $W_{\mathrm{gate}}^{(\ell)}, W_{\mathrm{up}}^{(\ell)} \in \R^{8960 \times 1536}$, $W_{\mathrm{down}}^{(\ell)} \in \R^{1536 \times 8960}$ | $3 \times (8960 \times 1536)$ | $28 \times 41{,}287{,}680 = 1{,}156{,}055{,}040$ |
 | Final `RMSNorm` | $\gamma_{\mathrm{final}}$ | $1536$ | $1{,}536$ |
 | **Weight Space $\Theta \cong \R^P$** | $\theta \in \Theta$ | **Total Parameters $P$** | **$1{,}543{,}714{,}304$** |
