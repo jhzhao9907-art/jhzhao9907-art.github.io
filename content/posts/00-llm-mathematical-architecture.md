@@ -10,19 +10,25 @@ summary: "A mathematical specification of a modern decoder-only Transformer (Qwe
 
 The goal of this note is to learn the mathematical foundations of LLM architecture. Taking `Qwen2.5-1.5B-Instruct` as a concrete example, I write out the internal structure of every layer in plain linear algebra and multivariable calculus to deepen my own understanding.
 
-## Notation and Conventions
+## Overview of the Model
 
-All architectural constants for `Qwen2.5-1.5B-Instruct` come from its HuggingFace `config.json` (verified against `tokenizer.json`, `generation_config.json`, and `model.safetensors`). Matrix transpose is written ${}^\top$ (never $T$), the Euclidean inner product and norm on $\R^d$ are $\ip{v}{w} := v^\top w$ and $\norm{v}_2 := \sqrt{\ip{v}{v}}$, Hadamard multiplication is $(v \odot w)_i := v_i w_i$, and bold $\mathbf{e}_i$ denotes the $i$-th standard basis vector.
+Before writing down formulas, it helps to have a rough picture of the whole model. A modern LLM takes a sequence of discrete text tokens, turns each token into a vector in a fixed Euclidean space $\R^d$ through an *embedding table*, and passes that sequence of vectors through a stack of $L$ layers of the same input and output dimension. Because every layer adds its update back into the same vector space $\R^d$, the evolving sequence of vectors across layers is called the *residual stream*. Inside each layer there are two main blocks, each preceded by a vector rescaling step (*RMSNorm*): an *attention* block (split into several parallel *attention heads*), which lets each token position gather information from earlier positions in the sequence, and an *MLP* (multilayer perceptron) block, which applies a nonlinear transformation to each position on its own. After the final layer, an *unembedding* linear map and *Softmax* (*readout*) convert the vector at the last position back into a probability distribution over the vocabulary for the next token.
 
-**Indexing.** Sequence positions $r, s, s' \in \{1, \dots, t\}$ are $1$-indexed. Generic tuples in $X^t$ are written $\xi = (\xi_1, \dots, \xi_t)$ with slice notation $\xi_{r_1:r_2} := (\xi_{r_1}, \dots, \xi_{r_2})$ (empty if $r_1 > r_2$). Layers $\ell \in \{0, \dots, L - 1\}$ ($L = 28$, with layer summation index $j$ and residual superscripts $0 \le \ell \le L$), query heads $a \in \{0, \dots, n_q - 1\}$ ($n_q = 12$), key–value groups $c \in \{0, \dots, n_{kv} - 1\}$ ($n_{kv} = 2$), and token IDs $k, k' \in \mathcal{V}$ (Section 1) are $0$-indexed. Vector coordinates in $\R^d$ and $\R^{d_{\mathrm{ff}}}$ are $1$-indexed, except in Section 4.2 where $\R^{d_k}$ coordinates are $0$-indexed to match HuggingFace's `rotate_half`, and in $W_E, W_U \in \R^{|\mathcal{V}| \times d}$ whose rows are indexed by $k \in \mathcal{V}$.
+In `Qwen2.5-1.5B-Instruct` (whose dimensions are recorded in its `config.json`), the shared residual-stream space has dimension $d = 1536$ and the model stacks $L = 28$ layers. Within each layer, attention uses $n_q = 12$ query heads of dimension $d_k = 128$ sharing $n_{kv} = 2$ key–value groups, and the MLP expands to an intermediate width of $d_{\mathrm{ff}} = 8960$. At the input and output boundaries, the vocabulary table has $|\mathcal{V}| = 151{,}936$ rows and the maximum context length is $T_{\max} = 32{,}768$. Counting all weight matrices and normalization vectors together gives $P = 1{,}543{,}714{,}304$ real parameters.
 
-**Simplex and sequence-map notation.** With a numeric superscript, $\Delta^{n}$ denotes the probability simplex $\{p \in \R^{n+1} : p_i \ge 0,\; \sum_i p_i = 1\}$ on an $(n + 1)$-element index set specified in context; with a subscript ($\Delta_{\mathrm{Attn}}^{(\ell)}$, $\Delta_{\mathrm{MLP}}^{(\ell)}$) or in $\Delta h$, $\Delta$ denotes an additive residual increment. On product sets, $\pi_r : Y^t \to Y$ is the canonical projection onto coordinate $r$ (we write $G_r := \pi_r \circ G$), $\mathrm{pr}_{1:r} : X^t \to X^r$ ($\xi \mapsto \xi_{1:r}$) keeps the first $r$ coordinates, and $\varphi^{\times t} : X^t \to Y^t$ ($\xi \mapsto (\varphi(\xi_1), \dots, \varphi(\xi_t))$) is the $t$-fold Cartesian power of $\varphi : X \to Y$. Here $g_r$ denotes a component map (Definition 1), while $g(a)$ is the key–value group of head $a$ (Section 4.1); a bare $k \in \mathcal{V}$ is a token ID, whereas $k_s^{(\ell, c)}$, with a position subscript, is a key vector. Layer-specific tensors and intermediate vectors are introduced where they first appear in Sections 3–6.
+In the sections below, we go through these pieces one by one and write out each of them in detail, starting from the overall input–output map of the model and then looking inside the layers and the training gradient. (Throughout, we write ${}^\top$ for matrix transpose, index sequence positions $1, \dots, t$ starting from $1$, and index layers, attention heads, and vocabulary token IDs starting from $0$ to match the code.)
 
 ---
 
-## 1. Next-Token Prediction as a Map on Bounded-Length Token Strings
+## 1. Next-Token Prediction as a Map on Token Strings
 
-A large language model (LLM) predicts the next token from the preceding tokens by outputting a probability vector over a finite index set. Let $\mathcal{V} := \{0, \dots, 151{,}935\}$ be this output index set ($|\mathcal{V}| =$ `config.vocab_size` $= 151{,}936$), and write $\Delta^{|\mathcal{V}| - 1}$ for the probability simplex with coordinates indexed by $k \in \mathcal{V}$. The tokenizer uses only $\mathcal{V}_{\mathrm{tok}} = \{0, \dots, 151{,}664\}$ ($151{,}643$ byte-level BPE tokens plus $22$ special tokens, IDs $151{,}643$–$151{,}664$); the remaining $271$ padding rows never occur in tokenized text, though `Softmax` assigns them small positive probability.
+A large language model predicts the next token from the preceding tokens by outputting a probability vector over a finite index set. Let $\mathcal{V} := \{0, \dots, 151{,}935\}$ be this output index set ($|\mathcal{V}| =$ `config.vocab_size` $= 151{,}936$), and write
+
+$$
+\Delta^{|\mathcal{V}| - 1} := \left\{ p \in \R^{|\mathcal{V}|} \;\middle|\; p_k \ge 0 \text{ for all } k \in \mathcal{V},\; \sum_{k \in \mathcal{V}} p_k = 1 \right\}
+$$
+
+for the probability simplex on $\mathcal{V}$ (throughout, $\Delta$ with a superscript denotes a probability simplex, whereas $\Delta$ with a subscript or in $\Delta h$ will denote an additive layer update). The tokenizer uses only $\mathcal{V}_{\mathrm{tok}} = \{0, \dots, 151{,}664\}$ ($151{,}643$ byte-level BPE tokens plus $22$ special tokens, IDs $151{,}643$–$151{,}664$); the remaining $271$ padding rows never occur in tokenized text, though `Softmax` assigns them small positive probability.
 
 Let $\mathcal{V}^* = \bigsqcup_{t = 0}^{\infty} \mathcal{V}^t$ be the free monoid under concatenation $(x, x') \mapsto x \cdot x'$, with empty string $t = 0$ as identity. The forward pass of Sections 3–5 is defined for all $t \ge 1$; restricting to $1 \le t \le T_{\max} = 32{,}768$ (`max_position_embeddings`) gives the subset
 
@@ -32,7 +38,7 @@ $$
 
 which is not a submonoid (it omits $t = 0$ and is not closed under concatenation past $T_{\max}$).
 
-For fixed weights $\theta \in \Theta$, running the Transformer once on a length-$t$ input defines a map $\mathcal{G}_\theta^{(t)} : \mathcal{V}^t \to (\Delta^{|\mathcal{V}| - 1})^t$ returning one distribution per position (constructed layer by layer in Sections 3–5). The next-token map $f_\theta : \mathcal{V}^{\le T_{\max}} \to \Delta^{|\mathcal{V}| - 1}$ reads out the last position,
+For fixed weights $\theta \in \Theta$, running the Transformer once on a length-$t$ input defines a map $\mathcal{G}_\theta^{(t)} : \mathcal{V}^t \to (\Delta^{|\mathcal{V}| - 1})^t$ returning one distribution per position (constructed layer by layer in Sections 3–5). Writing $\pi_r : Y^t \to Y$ for the canonical projection onto the $r$-th coordinate of a $t$-tuple, the next-token map $f_\theta : \mathcal{V}^{\le T_{\max}} \to \Delta^{|\mathcal{V}| - 1}$ reads out the last position,
 
 $$
 f_\theta(x) := \pi_t\, \mathcal{G}_\theta^{(t)}(x) \qquad (x \in \mathcal{V}^t),
@@ -40,7 +46,7 @@ $$
 
 and we write $p_\theta(k \mid x) := f_\theta(x)_k \in (0, 1)$ as coordinate notation (not yet a conditional probability of a joint distribution).
 
-**Generation.** Starting from a prompt $x \in \mathcal{V}^{t_0}$ ($t_0 < T_{\max}$), we repeatedly draw $x_{r+1} \sim q(\cdot \mid x_{1:r})$ and append it, stopping when $x_{r+1} \in \{151643, 151645\}$ (end of sequence) or when length reaches $T_{\max}$. Here $q(\cdot \mid x) := D\big(f_\theta(x), x\big)$, given by a decoding rule $D$, equals $f_\theta(x)$ under ancestral sampling, while greedy decoding places mass $1$ on $\arg\max_{k \in \mathcal{V}} p_\theta(k \mid x)$ (ties broken by smallest ID); by default, `Qwen2.5-1.5B-Instruct`'s `generation_config.json` sets `do_sample = true`, temperature $0.7$, top-$k$ $20$, top-$p$ $0.8$, repetition penalty $1.1$, and `eos_token_id = [151645, 151643]`, so $q \neq f_\theta$. By construction, a response $y = (y_1, \dots, y_n)$ ($t_0 + n \le T_{\max}$) ending at its first end-of-sequence token has probability $\prod_{i=1}^{n} q(y_i \mid x \cdot y_{1:i-1})$, equal to $\prod_{i=1}^{n} p_\theta(y_i \mid x \cdot y_{1:i-1})$ under ancestral sampling. The same product gives the probability of a response truncated at total length $T_{\max}$ containing no end-of-sequence token.
+**Generation.** Writing $x_{r_1:r_2} := (x_{r_1}, \dots, x_{r_2})$ for a contiguous substring (empty if $r_1 > r_2$) and starting from a prompt $x \in \mathcal{V}^{t_0}$ ($t_0 < T_{\max}$), we repeatedly draw $x_{r+1} \sim q(\cdot \mid x_{1:r})$ and append it, stopping when $x_{r+1} \in \{151643, 151645\}$ (end of sequence) or when length reaches $T_{\max}$. Here $q(\cdot \mid x) := D\big(f_\theta(x), x\big)$, given by a decoding rule $D$, equals $f_\theta(x)$ under ancestral sampling, while greedy decoding places mass $1$ on $\arg\max_{k \in \mathcal{V}} p_\theta(k \mid x)$ (ties broken by smallest ID); by default, `Qwen2.5-1.5B-Instruct`'s `generation_config.json` sets `do_sample = true`, temperature $0.7$, top-$k$ $20$, top-$p$ $0.8$, repetition penalty $1.1$, and `eos_token_id = [151645, 151643]`, so $q \neq f_\theta$. By construction, a response $y = (y_1, \dots, y_n)$ ($t_0 + n \le T_{\max}$) ending at its first end-of-sequence token has probability $\prod_{i=1}^{n} q(y_i \mid x \cdot y_{1:i-1})$, equal to $\prod_{i=1}^{n} p_\theta(y_i \mid x \cdot y_{1:i-1})$ under ancestral sampling. The same product gives the probability of a response truncated at total length $T_{\max}$ containing no end-of-sequence token.
 
 ---
 
@@ -63,7 +69,7 @@ which is not a Cartesian product $\varphi_1 \times \cdots \times \varphi_t$ unle
 We now give a sufficient condition on the layers of a composition under which a single evaluation $\mathcal{G}^{(t)}(x)$ equals $(f(x_{1:1}), \dots, f(x_{1:t}))$, and verify in Sections 3–4 that `Qwen2.5` satisfies it.
 
 ::: definition Definition 1 (Causal map)
-Let $X, Y$ be sets and $t \ge 1$. A map $G : X^t \to Y^t$ is **causal** if for each $r \in \{1, \dots, t\}$ there exists $g_r : X^r \to Y$ such that $G_r := \pi_r \circ G = g_r \circ \mathrm{pr}_{1:r}$; otherwise $G$ is **non-causal** (*bidirectional* when position $r$ depends on both sides). When $X = Y = \R^d$ and $G$ is differentiable, ordering $(\R^d)^t \cong \R^{td}$ position by position makes $G$ causal if and only if $\frac{\partial G_r}{\partial \xi_s} = 0 \in \R^{d \times d}$ identically for all $r < s$ (sufficiency follows from connectedness of $\{\xi_{1:r}\} \times (\R^d)^{t-r}$), so $DG$ is block lower-triangular (with generally full $d \times d$ diagonal blocks):
+Let $X, Y$ be sets, $t \ge 1$, and for $r \le t$ let $\mathrm{pr}_{1:r} : X^t \to X^r$, $\xi = (\xi_1, \dots, \xi_t) \mapsto \xi_{1:r}$, keep the first $r$ coordinates. A map $G : X^t \to Y^t$ is **causal** if for each $r \in \{1, \dots, t\}$ there exists $g_r : X^r \to Y$ such that $G_r := \pi_r \circ G = g_r \circ \mathrm{pr}_{1:r}$; otherwise $G$ is **non-causal** (*bidirectional* when position $r$ depends on both sides). When $X = Y = \R^d$ and $G$ is differentiable, ordering $(\R^d)^t \cong \R^{td}$ position by position makes $G$ causal if and only if $\frac{\partial G_r}{\partial \xi_s} = 0 \in \R^{d \times d}$ identically for all $r < s$ (sufficiency follows from connectedness of $\{\xi_{1:r}\} \times (\R^d)^{t-r}$), so $DG$ is block lower-triangular (with generally full $d \times d$ diagonal blocks):
 
 $$
 DG(\xi_1, \dots, \xi_t) = \begin{pmatrix}
@@ -90,7 +96,7 @@ $$
 **How causality and prefix consistency relate.** A family $(G^{(t)})_{1 \le t \le T_{\max}}$ is prefix-consistent if and only if each $G^{(t)}$ is causal *and* its position-$r$ rule $g_r^{(t)} : X^r \to Y$ does not depend on the total length $t \ge r$: indeed, prefix consistency implies by induction on $t - r$ that $\pi_r\, G^{(t)}(\xi) = \pi_r\, G^{(r)}(\xi_{1:r})$ for all $t \ge r$, which depends only on $\xi_{1:r}$ and is independent of $t$ (giving causality with $g_r(\xi_{1:r}) := \pi_r\, G^{(r)}(\xi_{1:r})$), and the converse is immediate. For example, $G^{(t)}(\xi) := (t\,\xi_1, \dots, t\,\xi_t)$ on $\R^t$ is causal at every fixed $t$, yet fails prefix consistency because $g_r^{(t)}(\xi_{1:r}) = t\,\xi_r$ changes when $t$ increases.
 
 Furthermore, prefix consistency is preserved by the two building blocks of a feed-forward sequence network:
-1. For any map $\varphi : X \to Y$ independent of $t$, the Cartesian-power family $(\varphi^{\times t})_t$ is prefix-consistent, since $\varphi^{\times(t+1)}(\xi \cdot \xi_{t+1}) = \varphi^{\times t}(\xi) \cdot \varphi(\xi_{t+1})$.
+1. For any map $\varphi : X \to Y$ independent of $t$, its $t$-fold Cartesian power $\varphi^{\times t} : X^t \to Y^t$, $(\xi_1, \dots, \xi_t) \mapsto (\varphi(\xi_1), \dots, \varphi(\xi_t))$, forms a prefix-consistent family $(\varphi^{\times t})_t$, since $\varphi^{\times(t+1)}(\xi \cdot \xi_{t+1}) = \varphi^{\times t}(\xi) \cdot \varphi(\xi_{t+1})$.
 2. If $G' = (G'^{(t)} : X^t \to Y^t)_t$ and $G = (G^{(t)} : Y^t \to Z^t)_t$ are prefix-consistent, their composition $(G^{(t)} \circ G'^{(t)})_t$ is prefix-consistent, since $G'^{(t+1)}(\xi \cdot \xi_{t+1}) = G'^{(t)}(\xi) \cdot \eta$ maps under $G^{(t+1)}$ to $G^{(t)}(G'^{(t)}(\xi)) \cdot \zeta$.
 
 ::: theorem Proposition 1 (Single-Pass Prefix Evaluation)
@@ -115,9 +121,9 @@ Dropping the encoder shares one parameter set between prompt and reply; applying
 
 ---
 
-## 3. Shared Vector Space $\R^d$, the Residual Stream, and Input/Output Maps
+## 3. The Shared Space $\R^d$, the Residual Stream, and Input/Output Maps
 
-### 3.1 Component Maps $h_r^{(\ell)}(x)$, the Residual Stream, and Why a Single Position Is Not a Complete State
+### 3.1 Layer Updates in $\R^d$ and Why One Position Is Not a Complete State
 
 In a generic feedforward network $\R^{n_0} \to \R^{n_1} \to \cdots \to \R^{n_L}$, there is no natural identification between distinct layers, so adding or comparing vectors from layers $\ell_1 \neq \ell_2$ has no intrinsic meaning.
 
@@ -173,7 +179,7 @@ $$
 H^{(0)}(x) = \mathcal{E}(x_1, \dots, x_t) = \big(e(x_1), \dots, e(x_t)\big) \in (\R^d)^t, \qquad h_r^{(0)}(x) = e(x_r).
 $$
 
-**RMSNorm.** Before any residual vector $h \in \R^d$ enters an attention block, an MLP block, or the final unembedding matrix, it passes through root-mean-square normalization $N_\gamma : \R^d \to \R^d$ parameterized by a gain vector $\gamma = (\gamma_1, \dots, \gamma_d)^\top \in \R^d$ and $\varepsilon > 0$ ($\varepsilon = 10^{-6}$ in `Qwen2.5`):
+**RMSNorm.** Before any residual vector $h \in \R^d$ enters an attention block, an MLP block, or the final unembedding matrix, it passes through root-mean-square normalization $N_\gamma : \R^d \to \R^d$ parameterized by a gain vector $\gamma = (\gamma_1, \dots, \gamma_d)^\top \in \R^d$ and $\varepsilon > 0$ ($\varepsilon = 10^{-6}$ in `Qwen2.5`), where $(\gamma \odot h)_i := \gamma_i h_i$ denotes coordinate-wise multiplication:
 
 $$
 N_\gamma(h) := \frac{1}{\sqrt{\frac{1}{d}\norm{h}_2^2 + \varepsilon}} \, (\gamma \odot h) = \operatorname{diag}(\gamma)\,\frac{\sqrt{d}\, h}{\sqrt{\norm{h}_2^2 + d\varepsilon}}.
@@ -216,7 +222,7 @@ At the last position $r = t$, this readout is the definition of $f_\theta$ from 
 
 ---
 
-## 4. Attention Heads: Grouped-Query Attention, RoPE, and QK/OV Decomposition
+## 4. Inside an Attention Layer: GQA, RoPE, and the Per-Head Sum
 
 The attention maps $\Phi_{\ell, \mathrm{Attn}} : (\R^d)^t \to (\R^d)^t$ ($\ell = 0, \dots, L - 1$) are the only non-product maps in the network, coupling sequence positions $1 \le s \le r$. Fix layer $\ell \in \{0, \dots, L - 1\}$, an input $x \in \mathcal{V}^t$, and write $y_s^{(\ell)} := N_{\gamma_{\ell, \mathrm{attn}}}\!\big(h_s^{(\ell)}(x)\big) \in \R^d$ for the normalized residual vector at position $s \in \{1, \dots, t\}$.
 
@@ -309,7 +315,7 @@ This block decomposition and prefix consistency yield three practical properties
 
 ---
 
-## 5. Position-Wise Gated MLP (SwiGLU), the $1 + 2L$ Residual Writers, and Weight Space $\Theta$
+## 5. The MLP Block, the $1 + 2L$ Residual Writers, and the Parameter Table
 
 ### 5.1 Position-Wise Gated MLP (SwiGLU)
 
@@ -368,9 +374,9 @@ Collecting all parameter tensors from Sections 3–5 defines the **weight space*
 
 ---
 
-## 6. The Chat Template and Cross-Entropy Gradients at the Last Prompt Position
+## 6. Chat Formatting and Cross-Entropy Gradients at the Final Prompt Token
 
-To connect the forward map $f_\theta$ to alignment and fine-tuning analyses, we record how dialogue turns are formatted at the last prompt token and how the cross-entropy loss differentiates with respect to residual states and writing matrices.
+So far we have only described the forward map from tokens to probabilities. When an LLM is used as a chatbot or fine-tuned on examples, two further details come into play: how a conversation is turned into a single token string, and how the training loss sends gradients back into the weight matrices.
 
 ### 6.1 ChatML Serialization and the Fixed Final Token
 
